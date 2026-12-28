@@ -560,6 +560,13 @@ function startExam(body, { picked, minutes, passPercent, courseId, difficulty, e
 
   const deadline = startedAt + minutes * 60 * 1000;
   const tick = () => {
+    // 画面を離れた／新しい試験を開始した場合は、この試験を破棄する
+    // （離脱後に制限時間で勝手に採点・記録されないようにする）
+    if (!qWrap.isConnected) {
+      if (timer) clearInterval(timer);
+      finished = true;
+      return;
+    }
     const left = Math.max(0, deadline - Date.now());
     const m = Math.floor(left / 60000);
     const s = Math.floor((left % 60000) / 1000);

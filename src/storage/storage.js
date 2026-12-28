@@ -101,7 +101,7 @@ export function validateBackup(obj) {
   if (obj.format !== BACKUP_FORMAT) {
     return { ok: false, error: 'Java Study Lab のバックアップファイルではありません。' };
   }
-  if (typeof obj.version !== 'number' || obj.version > STORAGE_VERSION) {
+  if (!Number.isInteger(obj.version) || obj.version < 1 || obj.version > STORAGE_VERSION) {
     return { ok: false, error: `対応していないバックアップバージョンです（version: ${obj.version}）。` };
   }
   if (!obj.data || typeof obj.data !== 'object' || Array.isArray(obj.data)) {
@@ -109,11 +109,15 @@ export function validateBackup(obj) {
   }
   const known = new Set(Object.values(KEYS));
   const entries = Object.entries(obj.data);
+  if (entries.length === 0) {
+    // 空のバックアップで既存データを全消去しない
+    return { ok: false, error: 'バックアップ内にデータがありません。' };
+  }
   for (const [key, value] of entries) {
     if (!known.has(key)) {
       return { ok: false, error: `不明なデータキー「${key}」が含まれています。安全のため復元を中止しました。` };
     }
-    if (value === null || typeof value !== 'object') {
+    if (value === null || typeof value !== 'object' || Array.isArray(value)) {
       return { ok: false, error: `データ「${key}」の形式が正しくありません。` };
     }
   }
@@ -130,13 +134,23 @@ export function validateBackup(obj) {
 }
 
 // 検証済みバックアップを適用する（既存のアプリデータを置き換える）。
+// 途中で保存に失敗したら、元のデータへ戻す（中途半端な状態にしない）。
 export function applyBackup(obj, store = storage) {
   const check = validateBackup(obj);
   if (!check.ok) return check;
+  const previous = new Map();
+  for (const key of store.appKeys()) previous.set(key, store.rawGet(key));
+  const rollback = () => {
+    for (const key of store.appKeys()) store.remove(key);
+    for (const [key, raw] of previous) {
+      if (raw !== null && raw !== undefined) store.rawSet(key, raw);
+    }
+  };
   for (const key of store.appKeys()) store.remove(key);
   for (const [key, value] of Object.entries(obj.data)) {
     if (!store.set(key, value)) {
-      return { ok: false, error: '保存容量が不足しているため復元できませんでした。' };
+      rollback();
+      return { ok: false, error: '保存容量が不足しているため復元できませんでした。元のデータはそのまま残っています。' };
     }
   }
   return { ok: true, summary: check.summary };

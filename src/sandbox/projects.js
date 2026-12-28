@@ -32,7 +32,14 @@ export function fileLines(content) {
 export function validateProject(project) {
   const errors = [];
   const warnings = [];
-  if (!project.name || !project.name.trim()) errors.push('プロジェクト名を入力してください。');
+  if (!project.name || typeof project.name !== 'string' || !project.name.trim()) {
+    errors.push('プロジェクト名を入力してください。');
+  }
+  if (!Array.isArray(project.files) || project.files.length === 0) {
+    // ファイルが無いプロジェクトはエディターで開けない（読み込み時の不正データ対策）
+    errors.push('ファイルが1つもありません。Javaファイルを1つ以上含めてください。');
+    return { ok: false, errors, warnings };
+  }
   if (project.files.length > LIMITS.maxFilesPerProject) {
     errors.push(`ファイル数は最大${LIMITS.maxFilesPerProject}個までです（現在${project.files.length}個）。`);
   } else if (project.files.length >= LIMITS.maxFilesPerProject * LIMITS.warnRatio) {
@@ -40,7 +47,11 @@ export function validateProject(project) {
   }
   const names = new Set();
   for (const file of project.files) {
-    if (!file.name || !file.name.trim()) errors.push('ファイル名が空のファイルがあります。');
+    if (!file || typeof file.name !== 'string' || !file.name.trim()
+      || typeof file.content !== 'string') {
+      errors.push('ファイル名または内容の形式が正しくないファイルがあります。');
+      continue;
+    }
     if (names.has(file.name)) errors.push(`ファイル名「${file.name}」が重複しています。`);
     names.add(file.name);
     const lines = fileLines(file.content);
