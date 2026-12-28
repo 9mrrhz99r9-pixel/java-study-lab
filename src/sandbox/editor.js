@@ -48,6 +48,11 @@ export const COMPLETIONS = [
   { label: 'double', insert: 'double ', cursorBack: 0 },
   { label: 'boolean', insert: 'boolean ', cursorBack: 0 },
   { label: 'return', insert: 'return ;', cursorBack: 1 },
+  { label: 'GUI Window', insert: 'Window window = new Window("タイトル");', cursorBack: 0 },
+  { label: 'GUI Screen', insert: 'Screen screen = new Screen("home", "ホーム");', cursorBack: 0 },
+  { label: 'GUI Button', insert: 'Button button = new Button("押してね");\nbutton.onClick("onButton");', cursorBack: 0 },
+  { label: 'GUI Label', insert: 'Label label = new Label("表示文字");', cursorBack: 0 },
+  { label: 'GUI TextField', insert: 'TextField field = new TextField();\nfield.onChange("onTextChanged");', cursorBack: 0 },
 ];
 
 // 括弧の自動補完ペア
