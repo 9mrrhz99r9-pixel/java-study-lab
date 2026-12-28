@@ -1,6 +1,7 @@
 // コンソールシミュレーターUI（サンドボックスとチャレンジで共用）
 
 import { runJava, SUPPORTED_FEATURES, UNSUPPORTED_FEATURES } from '../simulator/java-sim.js';
+import { renderGuiSnapshot, guiApiHelpHtml } from '../gui-simulator/gui-preview.js';
 import { esc } from '../utils/ui.js';
 
 const ERROR_LABELS = {
@@ -11,7 +12,7 @@ const ERROR_LABELS = {
   limit: '実行制限',
 };
 
-export function simulatorScopeHtml() {
+export function simulatorScopeHtml(options = {}) {
   return `
     <div class="card">
       <h3>コンソールシミュレーターの対応範囲</h3>
@@ -20,13 +21,17 @@ export function simulatorScopeHtml() {
       <p><strong>対応:</strong> ${SUPPORTED_FEATURES.map(esc).join(' / ')}</p>
       <p><strong>未対応:</strong> ${UNSUPPORTED_FEATURES.map(esc).join(' / ')}</p>
       <p class="small muted">実行ステップ・出力行数には上限があり、無限ループは自動で停止します。</p>
-    </div>`;
+    </div>
+    ${options.guiHelp ? guiApiHelpHtml() : ''}`;
 }
 
 // container にコンソールUIを描画する。
 // getFiles: () => [{name, content}] 実行対象ファイル
 // onFinish: ({output, error, stopped}) => void 任意
-export function mountConsole(container, getFiles, onFinish) {
+// options.guiContainer: GUIプレビューを描画する要素（任意。指定すると
+//   独自GUI APIのウィンドウ表示とイベント操作が有効になる）
+export function mountConsole(container, getFiles, onFinish, options = {}) {
+  const guiContainer = options.guiContainer ?? null;
   container.innerHTML = `
     <div class="console-wrap">
       <div class="console-head">
@@ -57,6 +62,7 @@ export function mountConsole(container, getFiles, onFinish) {
   const historyEl = container.querySelector('[data-role="history"]');
 
   let gen = null;
+  let guiWaiting = false;
   let stopped = false;
   let outputText = '';
   let inputs = [];
@@ -84,6 +90,14 @@ export function mountConsole(container, getFiles, onFinish) {
 
   function finish(result) {
     gen = null;
+    guiWaiting = false;
+    if (guiContainer && guiContainer.dataset.guiSnapshot) {
+      // 終了後はプレビューを操作不可にして最後の表示を残す
+      try {
+        renderGuiSnapshot(guiContainer,
+          JSON.parse(guiContainer.dataset.guiSnapshot), () => {}, { disabled: true });
+      } catch { /* ignore */ }
+    }
     runBtn.disabled = false;
     stopBtn.disabled = true;
     inputRow.hidden = true;
@@ -115,6 +129,21 @@ export function mountConsole(container, getFiles, onFinish) {
       if (ev.type === 'output') {
         outputText += ev.text;
         append(ev.text);
+      } else if (ev.type === 'gui') {
+        guiWaiting = true;
+        statusEl.textContent = 'GUI表示中（操作できます）';
+        if (guiContainer) {
+          guiContainer.dataset.guiSnapshot = JSON.stringify(ev.snapshot);
+          renderGuiSnapshot(guiContainer, ev.snapshot, (guiEvent) => {
+            if (!gen || !guiWaiting || stopped) return;
+            guiWaiting = false;
+            statusEl.textContent = '実行中';
+            setTimeout(() => step(guiEvent), 0);
+          });
+        } else {
+          append('\n[GUIウィンドウが表示されました。GUIプレビュー画面で操作できます]\n', 'console-system');
+        }
+        return; // GUIイベント送信時に step(event) で再開
       } else if (ev.type === 'input') {
         statusEl.textContent = '入力待ち';
         inputRow.hidden = false;
@@ -157,6 +186,11 @@ export function mountConsole(container, getFiles, onFinish) {
     historyWrap.hidden = true;
     historyEl.textContent = '';
     stopped = false;
+    guiWaiting = false;
+    if (guiContainer) {
+      delete guiContainer.dataset.guiSnapshot;
+      guiContainer.innerHTML = '<p class="muted small">実行するとGUIプレビューがここに表示されます。</p>';
+    }
     runBtn.disabled = true;
     stopBtn.disabled = false;
     statusEl.textContent = '実行中';
@@ -166,7 +200,12 @@ export function mountConsole(container, getFiles, onFinish) {
 
   stopBtn.addEventListener('click', () => {
     stopped = true;
-    if (gen && !inputRow.hidden) {
+    if (gen && guiWaiting) {
+      try { gen.return(); } catch { /* ignore */ }
+      append('\n[実行を停止しました]\n', 'console-system');
+      statusEl.textContent = '停止済み';
+      finish({ output: outputText, error: null, stopped: true });
+    } else if (gen && !inputRow.hidden) {
       // 入力待ち中の停止
       try { gen.return(); } catch { /* ignore */ }
       append('\n[実行を停止しました]\n', 'console-system');

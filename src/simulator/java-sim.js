@@ -37,7 +37,7 @@
  * - interface / enum / record、内部クラス・匿名クラス、abstract メソッド
  * - 例外処理（try / catch / finally / throw / throws）
  * - コレクション（List / ArrayList / Map / Set、ジェネリクス）
- * - ファイル操作、GUI（Swing / JavaFX など）
+ * - ファイル操作、Java標準GUI（Swing / JavaFX など。GUIはアプリ独自APIで対応）
  * - ラムダ式、メソッド参照、var による型推論、@Override 以外のアノテーション
  * - Scanner の hasNext 系メソッド、テキストブロック、ラベル付き文
  *
@@ -48,7 +48,18 @@
  *
  * 実行はジェネレーターで進み、出力・入力待ち・エラーをイベントとして yield します。
  * ステップ上限・出力上限を超えると kind:'limit' のエラーで必ず止まります。
+ *
+ * 【GUIシミュレーター（第5段階）】
+ * Window / Screen / Label / Button / TextField / CheckBox / SelectList /
+ * ImageView はアプリ独自のGUI APIです（実際のJava標準APIとは別仕様）。
+ * main 終了後に表示中のウィンドウがあれば、{type:'gui', snapshot} を yield して
+ * GUIイベント（gen.next({widgetId, event, ...})）を待ち、登録された
+ * ハンドラメソッドを実行します。イベントごとにステップ/出力上限をリセットします。
  */
+
+import {
+  createGuiRuntime, isGuiType, isGuiSubtype, GuiModelError,
+} from '../gui-simulator/gui-model.js';
 
 export const SUPPORTED_FEATURES = [
   '複数ファイルの class 定義（static / インスタンスのフィールド・メソッド）',
@@ -68,6 +79,7 @@ export const SUPPORTED_FEATURES = [
   '文字列メソッド length() / charAt() / substring() / equals() / toUpperCase() / toLowerCase() / contains() / indexOf() など',
   'Integer.parseInt / Double.parseDouble / String.valueOf / Math.max・min・abs・sqrt・pow・floor・ceil・random など',
   'コメント // と /* */、文字列エスケープ \\n \\" \\\\ \\t など',
+  '独自GUI API: Window / Screen / Label / Button / TextField / CheckBox / SelectList / ImageView（実際のJava標準APIとは別仕様、複数画面・画面切り替え・イベント処理に対応）',
 ];
 
 export const UNSUPPORTED_FEATURES = [
@@ -75,7 +87,7 @@ export const UNSUPPORTED_FEATURES = [
   '例外処理（try / catch / finally / throw / throws）',
   'コレクション（List / ArrayList / Map / Set などのジェネリクス）',
   'ファイル操作',
-  'GUI（Swing / JavaFX など）',
+  'Java標準GUI（Swing / JavaFX など。GUIはアプリ独自APIのみ対応）',
   'ラムダ式・メソッド参照',
   'var による型推論',
   '@Override 以外のアノテーション',
@@ -140,6 +152,7 @@ const nullVal = () => ({ t: 'null', v: null });
 const voidVal = () => ({ t: 'void', v: undefined });
 const arrayVal = (elem, items) => ({ t: 'array', v: items, elem });
 const objectVal = (instance) => ({ t: 'object', v: instance, cls: instance.className });
+const guiVal = (widget) => ({ t: 'gui', v: widget, cls: widget.kind });
 
 const NUMERIC = new Set(['int', 'long', 'double', 'char']);
 const isNumeric = (val) => NUMERIC.has(val.t);
@@ -175,6 +188,7 @@ function toJavaString(val, node) {
       // toString 未定義時の Java 風表示（オーバーライド時は stringify が呼ぶ）
       return `${val.cls}@${val.v.id.toString(16)}`;
     case 'scanner': return 'Scanner';
+    case 'gui': return `${val.cls}「${val.v.text ?? val.v.title ?? ''}」`;
     default: return String(val.v);
   }
 }
@@ -194,6 +208,9 @@ function defaultValue(type) {
 const ALLOWED_BASE_TYPES = new Set([
   'int', 'long', 'double', 'float', 'boolean', 'char', 'byte', 'short',
   'String', 'Scanner', 'void',
+  // 独自GUI APIの型
+  'Window', 'Screen', 'Component', 'Label', 'Button', 'TextField',
+  'CheckBox', 'SelectList', 'ImageView',
 ]);
 const typeName = (type) => type.base + '[]'.repeat(type.dims);
 const elemTypeOf = (type) => ({ base: type.base, dims: type.dims - 1 });
@@ -206,7 +223,7 @@ const isReferenceType = (type) => type.dims > 0 || !PRIMITIVE_TYPES.has(type.bas
 
 /** 値の型名表示（エラーメッセージ用） */
 function valueTypeName(val) {
-  if (val.t === 'object') return val.cls;
+  if (val.t === 'object' || val.t === 'gui') return val.cls;
   if (val.t === 'array') return `${val.elem.base}${'[]'.repeat(val.elem.dims + 1)}`;
   if (val.t === 'scanner') return 'Scanner';
   if (val.t === 'null') return 'null';
@@ -260,7 +277,7 @@ function coerceValue(val, type, node, implicitCast = false, isSubclass = () => f
       break;
     case 'Object':
       if (val.t === 'null' || val.t === 'object' || val.t === 'String'
-        || val.t === 'array' || val.t === 'scanner') return val;
+        || val.t === 'array' || val.t === 'scanner' || val.t === 'gui') return val;
       throw typeError(
         `Object 型の変数に ${valueTypeName(val)} 型の値は代入できません`, node, {
           hint: '基本型（int など）を Object 型に入れる自動変換（ボクシング）はこのシミュレーターでは未対応です。',
@@ -268,6 +285,12 @@ function coerceValue(val, type, node, implicitCast = false, isSubclass = () => f
     case 'void':
       return voidVal();
     default:
+      // 独自GUI APIの型
+      if (isGuiType(type.base)) {
+        if (val.t === 'null') return val;
+        if (val.t === 'gui' && isGuiSubtype(val.cls, type.base)) return val;
+        break;
+      }
       // ユーザー定義クラス型
       if (val.t === 'null') return val;
       if (val.t === 'object' && isSubclass(val.cls, type.base)) return val;
@@ -1264,7 +1287,7 @@ function validateType(type, classNames, what) {
   if (classNames.has(type.base)) return;
   if (UNSUPPORTED_TYPE_NAMES.has(type.base)) {
     throw unsupportedError(
-      `${what}の型「${type.base}」は未対応です（コレクション・ファイル・GUI・ラッパークラスなどは扱えません）`,
+      `${what}の型「${type.base}」は未対応です（コレクション・ファイル・ラッパークラスなどは扱えません。GUIは独自APIの Window / Label / Button 等を使ってください）`,
       type,
     );
   }
@@ -1283,8 +1306,9 @@ function validateClasses(classes) {
   const byName = new Map(classes.map((c) => [c.name, c]));
   const seen = new Set();
   for (const cls of classes) {
-    if (cls.name === 'Object' || cls.name === 'String' || cls.name === 'Scanner') {
-      throw typeError(`クラス名「${cls.name}」は使えません（Java の標準クラス名です）`, cls);
+    if (cls.name === 'Object' || cls.name === 'String' || cls.name === 'Scanner'
+      || isGuiType(cls.name)) {
+      throw typeError(`クラス名「${cls.name}」は使えません（標準クラス名または独自GUI APIの型名です）`, cls);
     }
     if (seen.has(cls.name)) {
       throw typeError(`クラス「${cls.name}」が重複して定義されています`, cls);
@@ -1295,9 +1319,14 @@ function validateClasses(classes) {
       const superNode = { line: cls.superLine, file: cls.superFile };
       if (!classNames.has(cls.superName)) {
         if (UNSUPPORTED_TYPE_NAMES.has(cls.superName)
-          || ['String', 'Scanner', 'Math', 'Arrays'].includes(cls.superName)) {
+          || ['String', 'Scanner', 'Math', 'Arrays'].includes(cls.superName)
+          || isGuiType(cls.superName)) {
           throw unsupportedError(
-            `クラス「${cls.superName}」を継承することは未対応です`, superNode);
+            `クラス「${cls.superName}」を継承することは未対応です`, superNode, {
+              hint: isGuiType(cls.superName)
+                ? '独自GUI APIの部品は継承ではなく、フィールドに保持して使う形（コンポジション）で書いてください。'
+                : null,
+            });
         }
         throw typeError(
           `親クラス「${cls.superName}」が見つかりません（未定義のクラスです）`, superNode, {
@@ -1480,6 +1509,26 @@ class Env {
 
 const MAX_CALL_DEPTH = 1000;
 
+/** 独自GUI APIで各宣言型から呼べるメソッド（親型変数からの呼び出し制限用） */
+const GUI_COMPONENT_METHODS = ['setVisible', 'isVisible', 'setEnabled', 'isEnabled'];
+const GUI_METHODS_BY_TYPE = {
+  Component: [...GUI_COMPONENT_METHODS],
+  Label: [...GUI_COMPONENT_METHODS, 'getText', 'setText'],
+  Button: [...GUI_COMPONENT_METHODS, 'getText', 'setText', 'onClick'],
+  TextField: [...GUI_COMPONENT_METHODS, 'getText', 'setText',
+    'setPlaceholder', 'getPlaceholder', 'onChange'],
+  CheckBox: [...GUI_COMPONENT_METHODS, 'getText', 'setText',
+    'isChecked', 'setChecked', 'onChange'],
+  SelectList: [...GUI_COMPONENT_METHODS, 'addItem', 'clearItems',
+    'getItemCount', 'getSelected', 'getSelectedIndex', 'setSelectedIndex',
+    'onChange'],
+  ImageView: [...GUI_COMPONENT_METHODS, 'getSource', 'setSource',
+    'setAlt', 'getAlt'],
+  Screen: ['add', 'getName', 'getTitle', 'setTitle'],
+  Window: ['add', 'showScreen', 'getCurrentScreenName', 'show', 'close',
+    'isShown', 'setTitle', 'getTitle'],
+};
+
 class Interpreter {
   constructor(classes, options) {
     this.classList = classes;
@@ -1491,6 +1540,7 @@ class Interpreter {
     this.depth = 0;
     this.nextObjectId = 1;
     this.tokenQueue = []; // Scanner のトークンの残り
+    this.gui = options.guiRuntime ?? createGuiRuntime();
   }
 
   tick(node) {
@@ -1533,6 +1583,14 @@ class Interpreter {
 
   /** クラス名から親をたどった配列（自分 → 親 → … → Object） */
   classChain(className) {
+    if (isGuiType(className)) {
+      const chain = [className];
+      if (isGuiSubtype(className, 'Component') && className !== 'Component') {
+        chain.push('Component');
+      }
+      chain.push('Object');
+      return chain;
+    }
     const chain = [];
     let current = className;
     while (current && current !== 'Object') {
@@ -1545,6 +1603,8 @@ class Interpreter {
 
   isSubclass(sub, sup) {
     if (sub === sup) return true;
+    if (isGuiType(sub)) return isGuiSubtype(sub, sup);
+    if (isGuiType(sup)) return false;
     if (!this.classes.has(sub)) return sup === 'Object' && sub !== undefined;
     return this.classChain(sub).includes(sup);
   }
@@ -1666,6 +1726,97 @@ class Interpreter {
       ? [arrayVal({ base: 'String', dims: 0 }, [])]
       : [];
     yield* this.callMethod(mainClass, mainMethod, args, mainMethod, null, mainClass.name);
+    yield* this.guiEventLoop();
+  }
+
+  /**
+   * GUIイベント待ちループ。表示中のウィンドウがある間、snapshot を yield し、
+   * 呼び出し側から {widgetId, event:'click'|'change', value?, checked?,
+   * selectedIndex?} を受け取ってハンドラを実行する。
+   * ハンドラごとにステップ/出力上限をリセットし、無限ループでも止まる。
+   */
+  *guiEventLoop() {
+    while (this.gui.hasVisibleWindow()) {
+      const event = yield { type: 'gui', snapshot: this.gui.snapshot() };
+      if (!event || typeof event !== 'object' || !event.widgetId) {
+        continue; // 不正なイベントは無視して待ち続ける
+      }
+      let handler;
+      try {
+        handler = this.gui.applyUserEvent(event);
+      } catch (error) {
+        throw this.convertGuiError(error, null);
+      }
+      if (!handler) continue;
+      this.steps = 0;
+      this.outputLines = 0;
+      yield* this.dispatchGuiHandler(handler);
+    }
+  }
+
+  convertGuiError(error, node) {
+    if (error instanceof GuiModelError) {
+      return new SimError(error.kind, error.message, node, { hint: error.hint ?? null });
+    }
+    return error;
+  }
+
+  /** 登録されたGUIイベントハンドラ（static名指定 / インスタンス+名前指定）を実行 */
+  *dispatchGuiHandler(handler) {
+    const { target, methodName, className, valueText } = handler;
+    const node = null;
+    const pickHandler = (candidates) => {
+      // String 引数版があれば優先し、なければ引数なし版を使う
+      const withString = candidates.find((c) => c.method.params.length === 1
+        && c.method.params[0].type.base === 'String'
+        && c.method.params[0].type.dims === 0);
+      if (withString) return { resolved: withString, args: [stringVal(valueText ?? '')] };
+      const noArg = candidates.find((c) => c.method.params.length === 0);
+      if (noArg) return { resolved: noArg, args: [] };
+      return null;
+    };
+    if (target) {
+      if (target.t !== 'object') {
+        throw typeError(
+          `イベントハンドラの対象はユーザー定義クラスのインスタンスで指定してください（${valueTypeName(target)} 型が渡されています）`,
+          node, {
+            hint: 'onClick(this, "メソッド名") のように、メソッドを持つインスタンスを渡してください。',
+          });
+      }
+      const candidates = this.findMethods(target.cls, methodName);
+      const picked = pickHandler(candidates);
+      if (!picked) {
+        throw typeError(
+          `イベントハンドラ「${methodName}」がクラス「${target.cls}」に見つかりません`, node, {
+            hint: `引数なし、または String 引数1つのメソッド「${methodName}」をクラス「${target.cls}」に定義し、名前のスペルを確認してください。`,
+          });
+      }
+      const ctx = {
+        // 対象インスタンス形式では className が無いため対象のクラスを基準にする
+        className: className ?? target.cls,
+        returnType: { base: 'void', dims: 0 },
+        thisObj: null, isStatic: true,
+      };
+      yield* this.invokeResolved(picked.resolved, target, picked.args, node, ctx);
+      return;
+    }
+    const candidates = this.findMethods(className, methodName)
+      .filter((c) => c.method.modifiers.has('static'));
+    const picked = pickHandler(candidates);
+    if (!picked) {
+      const anyMethod = this.findMethods(className, methodName).length > 0;
+      throw typeError(
+        `イベントハンドラ「${methodName}」がクラス「${className}」に見つかりません`, node, {
+          hint: anyMethod
+            ? `メソッド「${methodName}」はありますが static ではありません。static を付けるか、onClick(this, "${methodName}") の形でインスタンスを指定してください。`
+            : `引数なし、または String 引数1つの static メソッド「${methodName}」をクラス「${className}」に定義し、名前のスペルを確認してください。`,
+        });
+    }
+    const ctx = {
+      className, returnType: { base: 'void', dims: 0 },
+      thisObj: null, isStatic: true,
+    };
+    yield* this.invokeResolved(picked.resolved, null, picked.args, node, ctx);
   }
 
   /**
@@ -1760,10 +1911,16 @@ class Interpreter {
       return Infinity;
     }
     if (type.base === 'Object') {
-      return ['String', 'array', 'scanner'].includes(arg.t) ? 5 : Infinity;
+      return ['String', 'array', 'scanner', 'gui'].includes(arg.t) ? 5 : Infinity;
     }
     if (arg.t === type.base) return 0;
     if (arg.t === 'scanner' && type.base === 'Scanner') return 0;
+    if (arg.t === 'gui') {
+      if (type.base === arg.cls) return 0;
+      if (isGuiSubtype(arg.cls, type.base)) return 1;
+      if (type.base === 'Object') return 5;
+      return Infinity;
+    }
     // 拡大変換の距離（小さいほど優先。int→long は int→double より優先）
     const widening = {
       byte: { short: 1, int: 2, long: 3, float: 4, double: 5 },
@@ -2412,6 +2569,7 @@ class Interpreter {
       case 'object': return this.isSubclass(value.cls, type.base);
       case 'String': return type.base === 'String' || type.base === 'Object';
       case 'scanner': return type.base === 'Scanner' || type.base === 'Object';
+      case 'gui': return isGuiSubtype(value.cls, type.base);
       case 'array': return type.base === 'Object';
       default: return false;
     }
@@ -2434,6 +2592,20 @@ class Interpreter {
       if (args.length === 0) return stringVal('');
       if (args.length === 1 && args[0].t === 'String') return stringVal(args[0].v);
       throw unsupportedError('new String(...) は引数なし・文字列1つの形だけ対応しています', expr);
+    }
+    if (isGuiType(expr.className)) {
+      if (expr.className === 'Component') {
+        throw typeError('Component は直接生成できません', expr, {
+          hint: 'Label / Button / TextField などの具体的な部品を new してください。Component はそれらの親型です。',
+        });
+      }
+      const plainArgs = [];
+      for (const arg of args) plainArgs.push(yield* this.unwrapGuiArg(arg, expr));
+      try {
+        return guiVal(this.gui.create(expr.className, plainArgs));
+      } catch (error) {
+        throw this.convertGuiError(error, expr);
+      }
     }
     const cls = this.classes.get(expr.className);
     if (!cls) {
@@ -2544,7 +2716,7 @@ class Interpreter {
     if (isReferenceType(type)) {
       if (value.t === 'null') return value;
       if (this.isInstanceOf(value, type)) return value;
-      if (['object', 'String', 'array', 'scanner'].includes(value.t)) {
+      if (['object', 'String', 'array', 'scanner', 'gui'].includes(value.t)) {
         throw runtimeError(
           `${valueTypeName(value)} 型の値を ${type.base} 型にキャストできません（ClassCastException）`,
           node, {
@@ -2993,10 +3165,12 @@ class Interpreter {
     if (left.t === 'array' && right.t === 'array') return left.v === right.v;
     if (left.t === 'scanner' && right.t === 'scanner') return left.v === right.v;
     if (left.t === 'object' && right.t === 'object') return left.v === right.v;
+    if (left.t === 'gui' && right.t === 'gui') return left.v === right.v;
     if (left.t === 'object' || right.t === 'object'
-      || left.t === 'array' || right.t === 'array') {
+      || left.t === 'array' || right.t === 'array'
+      || left.t === 'gui' || right.t === 'gui') {
       // 参照型同士で型が違う場合は同一インスタンスではあり得ない
-      const reference = ['object', 'String', 'array', 'scanner'];
+      const reference = ['object', 'String', 'array', 'scanner', 'gui'];
       if (reference.includes(left.t) && reference.includes(right.t)) return false;
     }
     throw typeError(
@@ -3100,7 +3274,7 @@ class Interpreter {
           return boolVal(other.t === 'String' && receiver.v === other.v);
         }
         if (receiver.t === 'object' || receiver.t === 'array'
-          || receiver.t === 'scanner') {
+          || receiver.t === 'scanner' || receiver.t === 'gui') {
           return boolVal(other.t === receiver.t && other.v === receiver.v);
         }
         return boolVal(false);
@@ -3211,8 +3385,10 @@ class Interpreter {
       return yield* this.invokeResolved(
         resolved, ctx.thisObj, args, callee, ctx, obj.kind === 'super');
     }
-    if (obj.kind === 'ident' && !env.lookup(obj.name)) {
+    if (obj.kind === 'ident' && !env.lookup(obj.name)
+      && !this.findField(ctx.className, obj.name)) {
       // System.xxx(...) の直接呼び出しは未対応（out 経由のみ）
+      // ※ 同名フィールドがある場合はフィールド経由の呼び出しとして下で処理する
       if (obj.name === 'System') {
         throw unsupportedError(
           `System.${methodName}(...) は未対応です`, callee);
@@ -3237,7 +3413,7 @@ class Interpreter {
       }
       if (UNSUPPORTED_TYPE_NAMES.has(obj.name)) {
         throw unsupportedError(
-          `クラス「${obj.name}」は未対応です（コレクション・ファイル・GUI 用のクラスは扱えません）`,
+          `クラス「${obj.name}」は未対応です（コレクション・ファイル用のクラスは扱えません。GUIは独自APIの Window / Label / Button 等を使ってください）`,
           callee);
       }
       throw typeError(
@@ -3273,7 +3449,7 @@ class Interpreter {
         return yield* this.invokeResolved(resolved, null, args, callee, ctx);
       }
       throw unsupportedError(
-        `クラス「${chain.join('.')}」は未対応です（コレクション・ファイル・GUI 用のクラスは扱えません）`,
+        `クラス「${chain.join('.')}」は未対応です（コレクション・ファイル用のクラスは扱えません。GUIは独自APIの Window / Label / Button 等を使ってください）`,
         callee);
     }
     // 値に対するメソッド呼び出し（インスタンス / String / Scanner / 配列）
@@ -3547,6 +3723,9 @@ class Interpreter {
         candidates, args, node, `メソッド「${methodName}」`);
       return yield* this.invokeResolved(resolved, receiver, args, node, ctx);
     }
+    if (receiver.t === 'gui') {
+      return yield* this.callGuiMethod(receiver, methodName, args, node, declaredType, ctx);
+    }
     if (receiver.t === 'scanner') {
       return yield* this.callScannerMethod(methodName, args, node);
     }
@@ -3564,6 +3743,83 @@ class Interpreter {
     }
     throw typeError(
       `${valueTypeName(receiver)} 型の値にメソッド「${methodName}」はありません`, node);
+  }
+
+  /** シミュレーターの値をGUIモデルへ渡すプレーン値に変換する */
+  *unwrapGuiArg(arg, node) {
+    switch (arg.t) {
+      case 'String': case 'int': case 'long': case 'double':
+      case 'boolean': case 'char':
+        return arg.v;
+      case 'null':
+        return null;
+      case 'gui':
+        return arg.v; // 部品オブジェクトそのもの
+      case 'array': {
+        const items = [];
+        for (const item of arg.v) {
+          if (item.t !== 'String' && item.t !== 'null') {
+            throw typeError('GUI APIへ渡せる配列は String[] だけです', node);
+          }
+          items.push(item.t === 'null' ? '' : item.v);
+        }
+        return items;
+      }
+      case 'arrayInit': {
+        const built = yield* this.buildArrayInit(
+          arg.node, { base: 'String', dims: 1 }, arg.env, arg.ctx);
+        return built.v.map((item) => (item.t === 'null' ? '' : item.v));
+      }
+      default:
+        return arg; // ユーザー定義インスタンス等は不透明な値として保持
+    }
+  }
+
+  /**
+   * 独自GUI APIのメソッド呼び出し。
+   * 宣言型が親型（Component等）の場合は、その型で使えるメソッドだけ許可する。
+   */
+  *callGuiMethod(receiver, methodName, args, node, declaredType, ctx) {
+    if (this.isObjectMethod(methodName, args)) {
+      return yield* this.callObjectMethod(receiver, methodName, args, node);
+    }
+    if (declaredType && isGuiType(declaredType.base)
+      && declaredType.base !== receiver.cls) {
+      const allowed = GUI_METHODS_BY_TYPE[declaredType.base] ?? [];
+      if (!allowed.includes(methodName)) {
+        throw typeError(
+          `${declaredType.base} 型の変数からメソッド「${methodName}」は呼べません`, node, {
+            hint: `中身は ${receiver.cls} ですが、${declaredType.base} 型では共通メソッドだけが使えます。(${receiver.cls}) とキャストするか、変数の型を ${receiver.cls} にしてください。`,
+            lesson: LESSON.polymorphism,
+          });
+      }
+    }
+    const plainArgs = [];
+    for (let i = 0; i < args.length; i += 1) {
+      // onClick(this, "名前") の対象インスタンスはタグ付き値のまま保持する
+      if ((methodName === 'onClick' || methodName === 'onChange')
+        && args.length === 2 && i === 0) {
+        plainArgs.push(args[i]);
+      } else {
+        plainArgs.push(yield* this.unwrapGuiArg(args[i], node));
+      }
+    }
+    let result;
+    try {
+      result = this.gui.call(receiver.v, methodName, plainArgs, {
+        className: ctx?.className ?? null,
+      });
+    } catch (error) {
+      throw this.convertGuiError(error, node);
+    }
+    switch (result.kind) {
+      case 'void': return voidVal();
+      case 'String': return stringVal(result.value ?? '');
+      case 'boolean': return boolVal(result.value);
+      case 'int': return intVal(result.value);
+      case 'gui': return guiVal(result.value);
+      default: return voidVal();
+    }
   }
 
   callStringMethod(s, methodName, args, node) {
@@ -3807,6 +4063,7 @@ function builtinConstant(className, name) {
  * yield するイベント:
  *   {type:'output', text}            出力チャンク
  *   {type:'input', kind}             入力待ち（gen.next(入力文字列) で再開）
+ *   {type:'gui', snapshot}           GUI表示中（gen.next(GUIイベント) で再開）
  *   {type:'error', kind, message, line, file, hint, lesson}
  *                                            エラー（その後終了）
  * 正常終了時の return 値は {type:'done'}。
@@ -3870,6 +4127,7 @@ export function runJavaSync(files, inputs = [], options = {}) {
   let output = '';
   let error = null;
   let inputsUsed = 0;
+  let guiSnapshot = null;
   let step = gen.next();
   while (!step.done) {
     const event = step.value;
@@ -3892,6 +4150,11 @@ export function runJavaSync(files, inputs = [], options = {}) {
       const input = inputs[inputsUsed];
       inputsUsed += 1;
       step = gen.next(String(input));
+    } else if (event.type === 'gui') {
+      // 同期実行ではGUIイベントを送れないため、表示状態を記録して終了する
+      guiSnapshot = event.snapshot;
+      gen.return({ type: 'done' });
+      break;
     } else if (event.type === 'error') {
       error = {
         kind: event.kind,
@@ -3906,5 +4169,5 @@ export function runJavaSync(files, inputs = [], options = {}) {
       step = gen.next();
     }
   }
-  return { output, error, inputsUsed };
+  return { output, error, inputsUsed, guiSnapshot };
 }

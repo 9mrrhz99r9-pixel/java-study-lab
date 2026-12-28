@@ -134,7 +134,7 @@ export const EMPTY_MAIN = `public class Main {
 `;
 
 // 初期テンプレート6種類。コンソール系はシミュレーターの対応範囲内で動く。
-// GUIテンプレートは独自GUI APIの予定形を示すが、GUIシミュレーターは未実装。
+// GUIテンプレートは独自GUI API（実際のJava標準APIとは別仕様）で実際に動く。
 export const TEMPLATES = [
   {
     id: 'console',
@@ -158,25 +158,75 @@ export const TEMPLATES = [
     id: 'gui',
     name: 'GUIアプリ',
     type: 'gui',
-    description: '独自GUI APIの予定形（GUIシミュレーターは未実装）',
+    description: '独自GUI APIのカウンター＋画面切り替え（実際に操作できます）',
     files: [{
       name: 'Main.java',
       content: `// GUIアプリのテンプレートです。
-// 注意: GUIシミュレーターはまだ未実装のため、このコードは実行できません。
-// 将来、アプリ独自のGUI API（実際のJava標準APIとは別仕様）で
-// ボタンやラベルを作成・配置できるようにする予定です。
-//
-// 予定している書き方のイメージ:
-//   GuiWindow window = new GuiWindow("タイトル");
-//   GuiLabel label = new GuiLabel("こんにちは");
-//   GuiButton button = new GuiButton("押してね");
-//   window.add(label);
-//   window.add(button);
-//   window.show();
+// アプリ独自のGUI API（実際のJava標準APIとは別仕様）を使います。
+// 部品はドラッグ&ドロップではなく、Javaコードで作成します。
+// イベントはメソッド名の文字列で登録します（ラムダは未対応）。
+//   button.onClick("increment");  // 同じクラスの static メソッド
+// インスタンスメソッドの場合は onClick(this, "メソッド名") と書きます。
 
 public class Main {
+    static Window window;
+    static Label countLabel;
+    static Label messageLabel;
+    static TextField nameField;
+    static int count = 0;
+
     public static void main(String[] args) {
-        System.out.println("GUIシミュレーターは未実装です");
+        window = new Window("カウンター");
+
+        // 1つ目の画面: カウンター
+        Screen home = new Screen("home", "ホーム");
+        countLabel = new Label("回数: 0");
+        Button plusButton = new Button("＋1 する");
+        plusButton.onClick("increment");
+        Button toInputButton = new Button("名前入力画面へ");
+        toInputButton.onClick("goInput");
+        home.add(countLabel);
+        home.add(plusButton);
+        home.add(toInputButton);
+
+        // 2つ目の画面: 名前入力（画面を切り替えても入力内容は保持されます）
+        Screen input = new Screen("input", "名前入力");
+        nameField = new TextField();
+        nameField.setPlaceholder("名前を入力してください");
+        nameField.onChange("nameChanged");
+        messageLabel = new Label("名前を入力するとここに表示されます");
+        Button backButton = new Button("ホームに戻る");
+        backButton.onClick("goHome");
+        input.add(nameField);
+        input.add(messageLabel);
+        input.add(backButton);
+
+        window.add(home);
+        window.add(input);
+        window.show();
+        System.out.println("GUIを表示しました");
+    }
+
+    public static void increment() {
+        count++;
+        countLabel.setText("回数: " + count);
+        System.out.println("カウント: " + count);
+    }
+
+    public static void nameChanged(String value) {
+        if (value.equals("")) {
+            messageLabel.setText("名前を入力するとここに表示されます");
+        } else {
+            messageLabel.setText("こんにちは、" + value + "さん！（" + count + "回押しました）");
+        }
+    }
+
+    public static void goInput() {
+        window.showScreen("input");
+    }
+
+    public static void goHome() {
+        window.showScreen("home");
     }
 }
 `,

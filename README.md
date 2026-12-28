@@ -42,12 +42,13 @@ GitHub Pages で公開する場合: リポジトリの Settings → Pages で
     自動保存＋手動保存、保存状態表示
 - コンソールシミュレーター（独自解析・実行、下記の対応範囲。クラス生成・コンストラクタ・
   カプセル化・継承・オーバーライド・ポリモーフィズム等のオブジェクト指向に対応）
+- GUIシミュレーター（アプリ独自GUI API。下記参照。ボタン・ラベル・テキスト入力欄・
+  チェックボックス・選択リスト・画像表示・複数画面とイベント処理、GUIプレビュー画面）
 - バックアップ・復元（バージョン付きJSON、形式検証・上書き確認付き）
 - 保存は LocalStorage（保存層 `src/storage/` に一元化し、将来 Supabase 等へ差し替え可能な構造）
 
 ### 未実装（準備中）
 
-- GUIシミュレーター本体（GUIプレビュー画面は未実装表示のみ）
 - 例外処理・コレクション・ファイル操作等の発展的Java構文（interface・enum・ラムダ等を含む）
 - 固定形式の模擬試験、テーマ横断の総合演習課題
 - 教材のアプリ内追加・編集、クラウド保存・同期（将来 Supabase 接続を想定）
@@ -91,7 +92,74 @@ GitHub Pages で公開する場合: リポジトリの Settings → Pages で
 - インターフェース（`interface` / `implements`）、`enum`、`record`、内部クラス・匿名クラス
 - 例外処理（`try`/`catch`）、コレクション（ジェネリクス）、ファイル操作、ラムダ式、`var`
 - `@Override` 以外のアノテーション、テキストブロック、ラベル付き文
-- GUI（独自GUI APIは将来実装予定。実際のJava標準APIとは別仕様になります）
+- Java標準GUI（Swing / JavaFX など。GUIは下記のアプリ独自APIのみ対応）
+- 独自GUI APIの発展機能（レイアウト指定・色/フォント指定・タイマー・ドラッグ＆ドロップ配置など）
+
+## GUIシミュレーター（独自GUI API）
+
+GUIアプリはJavaコードで部品を作成する方式です（ドラッグ＆ドロップ式ではありません）。
+**アプリ独自のAPIであり、実際のJava標準API（Swing / JavaFX 等）とは別仕様です。**
+GUIプロジェクトを実行するとプレビューに表示され、操作できます。
+コンソール出力（`System.out.println`）との併用も可能です。
+
+### 部品と画面
+
+| 型 | 生成 | 主なメソッド |
+| --- | --- | --- |
+| `Window` | `new Window("タイトル")` | `add(Screen)` / `showScreen("画面名")` / `show()` / `close()` / `setTitle(String)` / `getTitle()` / `getCurrentScreenName()` |
+| `Screen` | `new Screen("home", "ホーム")` | `add(Component)` / `getName()` / `getTitle()` / `setTitle(String)` |
+| `Label` | `new Label("文字")` | `getText()` / `setText(String)` |
+| `Button` | `new Button("文字")` | `getText()` / `setText(String)` / `onClick(...)` |
+| `TextField` | `new TextField()` | `getText()` / `setText(String)` / `setPlaceholder(String)` / `onChange(...)` |
+| `CheckBox` | `new CheckBox("文字", true)` | `isChecked()` / `setChecked(boolean)` / `getText()` / `setText(String)` / `onChange(...)` |
+| `SelectList` | `new SelectList(new String[]{"赤", "青"})` | `addItem(String)` / `clearItems()` / `getSelected()` / `getSelectedIndex()` / `setSelectedIndex(int)` / `onChange(...)` |
+| `ImageView` | `new ImageView("画像URL")` | `getSource()` / `setSource(String)` / `setAlt(String)`（読み込めない場合は代替表示） |
+
+部品共通: `setVisible(boolean)` / `isVisible()` / `setEnabled(boolean)` / `isEnabled()`。
+部品の親型は `Component` で、部品を `Component` 型変数に入れることもできます。
+画面を切り替えても各画面の入力内容・選択状態は保持され、画面間のデータ共有は
+フィールド（`static` フィールドやインスタンスフィールド）で行います。
+部品は上から順に縦に並びます（レイアウト指定は未対応）。
+
+### イベント処理
+
+ラムダ式は未対応のため、**メソッド名の文字列**で登録します。
+
+- `button.onClick("increment");` — 同じクラスの `static` メソッド `increment` を呼ぶ
+- `button.onClick(this, "increment");` — インスタンスメソッドを呼ぶ
+- `field.onChange("changed");` — テキスト入力・チェック・選択の変更時
+
+ハンドラは引数なし、または `String` 引数1つ（入力値・選択項目・チェック状態
+`"true"`/`"false"`）の形で定義します。イベント処理内でも実行ステップ・出力行数の
+上限が適用され、無限ループは自動で停止します。停止ボタンでいつでも終了できます。
+
+### 使用例（カウンター）
+
+```java
+public class Main {
+    static Label label;
+    static int count = 0;
+
+    public static void main(String[] args) {
+        Window window = new Window("カウンター");
+        Screen home = new Screen("home", "ホーム");
+        label = new Label("回数: 0");
+        Button button = new Button("＋1 する");
+        button.onClick("increment");
+        home.add(label);
+        home.add(button);
+        window.add(home);
+        window.show();
+    }
+
+    public static void increment() {
+        count++;
+        label.setText("回数: " + count);
+    }
+}
+```
+
+GUIアプリテンプレートには、画面切り替えと名前入力を含む動く例が入っています。
 
 ## ファイル構成
 
@@ -114,6 +182,9 @@ src/
     editor.js               構文ハイライト・簡易補完候補
   simulator/
     java-sim.js             Java構文解析・実行シミュレーター（純粋モジュール）
+  gui-simulator/
+    gui-model.js            独自GUI APIのモデル（部品・画面・イベント、DOM非依存）
+    gui-preview.js          GUIプレビュー描画・APIヘルプ表示
   storage/
     storage.js              LocalStorage一元管理・バックアップ/復元
     state.js                アプリ状態の読み書き
@@ -121,6 +192,7 @@ src/
     ui.js                   共通ユーティリティ
 tests/
   simulator.test.mjs        シミュレーターの単体テスト
+  gui.test.mjs              GUIシミュレーターの単体テスト
   logic.test.mjs            保存・制限・進捗ロジックの単体テスト
 ```
 

@@ -278,3 +278,135 @@ pre.output-block { background: var(--surface-muted); color: var(--text); }
   .console-output { height: 200px; }
   table.list th, table.list td { padding: 0.45rem 0.35rem; }
 }
+
+/* ---- GUIシミュレーター プレビュー ---- */
+.gui-preview { width: 100%; min-width: 0; }
+.gui-window {
+  width: 100%; min-width: 0; margin-bottom: 1rem;
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius); overflow: hidden;
+  box-shadow: 0 2px 10px rgba(28, 39, 51, 0.07);
+}
+.gui-titlebar {
+  display: flex; align-items: center; gap: 0.6rem;
+  padding: 0.55rem 0.9rem; background: var(--surface-muted);
+  border-bottom: 1px solid var(--border); min-height: 44px;
+}
+.gui-titlebar-dots { display: inline-flex; gap: 0.35rem; flex: 0 0 auto; }
+.gui-titlebar-dot {
+  width: 11px; height: 11px; border-radius: 50%;
+  background: #c3cedb; border: 1px solid var(--border);
+}
+.gui-window-title {
+  font-weight: 700; min-width: 0; overflow-wrap: anywhere;
+}
+.gui-screen { padding: 1rem; min-width: 0; }
+.gui-screen-title {
+  font-size: 0.88rem; font-weight: 700; color: var(--muted);
+  padding-bottom: 0.45rem; margin-bottom: 0.8rem;
+  border-bottom: 1px solid var(--border); overflow-wrap: anywhere;
+}
+.gui-widgets { display: flex; flex-direction: column; gap: 0.75rem; min-width: 0; }
+.gui-widget { width: 100%; min-width: 0; }
+.gui-widget[hidden], .gui-screen-title[hidden], .gui-empty-widgets[hidden],
+.gui-image-img[hidden], .gui-image-fallback[hidden] { display: none !important; }
+.gui-label { min-height: 1.65em; white-space: pre-wrap; overflow-wrap: anywhere; }
+.gui-unknown { color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
+.gui-button {
+  min-height: 48px; padding: 0.6rem 1rem; border-radius: 9px;
+  border: 1px solid var(--border); background: var(--surface); color: var(--text);
+  font-weight: 600; overflow-wrap: anywhere;
+}
+.gui-button:hover:not(:disabled) { background: var(--accent-soft); border-color: var(--accent); }
+.gui-button:active:not(:disabled) { background: var(--accent-soft); }
+.gui-textfield, .gui-select {
+  min-height: 48px; padding: 0.55rem 0.8rem; border-radius: 9px;
+  border: 1px solid var(--border); background: var(--surface); color: var(--text);
+  font-size: 16px; /* iOS Safari の入力時ズーム防止 */
+}
+.gui-select { appearance: auto; }
+.gui-textfield::placeholder { color: var(--muted); }
+.gui-button:focus-visible, .gui-textfield:focus-visible, .gui-select:focus-visible,
+.gui-checkbox-input:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 1px;
+}
+.gui-checkbox {
+  display: flex; align-items: center; gap: 0.65rem;
+  min-height: 48px; padding: 0.4rem 0.2rem; cursor: pointer;
+}
+.gui-checkbox-input {
+  width: 24px; height: 24px; flex: 0 0 auto; margin: 0;
+  accent-color: var(--accent); cursor: pointer;
+}
+.gui-checkbox-text { min-width: 0; overflow-wrap: anywhere; }
+.gui-image { min-width: 0; }
+.gui-image-img {
+  display: block; max-width: 100%; height: auto;
+  border: 1px solid var(--border); border-radius: 9px; background: var(--surface-muted);
+}
+.gui-image-fallback {
+  display: flex; align-items: center; justify-content: center; text-align: center;
+  min-height: 88px; padding: 1rem; border: 1px dashed var(--border); border-radius: 9px;
+  background: var(--surface-muted); color: var(--muted); overflow-wrap: anywhere;
+}
+.gui-widget.gui-disabled { opacity: 0.55; }
+.gui-button:disabled, .gui-textfield:disabled, .gui-select:disabled {
+  background: var(--surface-muted); color: var(--muted); cursor: not-allowed; opacity: 1;
+}
+.gui-checkbox.gui-disabled, .gui-checkbox.gui-disabled .gui-checkbox-input { cursor: not-allowed; }
+.gui-empty {
+  background: var(--surface); border: 1px dashed var(--border); border-radius: var(--radius);
+  padding: 2rem 1.2rem; text-align: center; color: var(--muted);
+}
+.gui-empty-title { font-weight: 700; color: var(--text); margin: 0 0 0.3rem; }
+.gui-empty-body { margin: 0; font-size: 0.92rem; }
+.gui-empty-widgets { color: var(--muted); font-size: 0.92rem; padding: 0.4rem 0; }
+
+/* ---- GUIシミュレーター APIヘルプ ---- */
+.gui-help { min-width: 0; }
+.gui-help-title { margin-top: 0; }
+.gui-help-heading { font-size: 1rem; margin: 1.2rem 0 0.5rem; }
+.gui-help-note {
+  background: var(--accent-soft); color: #173a7a;
+  border-radius: var(--radius); padding: 0.9rem 1.1rem;
+}
+.gui-help-points { margin: 0; padding-left: 1.2rem; }
+.gui-help-points li { margin: 0.35rem 0; overflow-wrap: anywhere; }
+.gui-help code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.92em; background: rgba(255, 255, 255, 0.65);
+  padding: 0.05rem 0.35rem; border-radius: 5px; overflow-wrap: anywhere;
+}
+.gui-api-list { list-style: none; margin: 0; padding: 0; }
+.gui-api-item {
+  border-bottom: 1px solid var(--border); padding: 0.7rem 0.1rem; min-width: 0;
+}
+.gui-api-item .gui-api-list { margin-left: 1rem; }
+.gui-api-item .gui-api-item { border-bottom: none; padding: 0.45rem 0.1rem; }
+.gui-api-category {
+  display: inline-block; margin-right: 0.5rem; padding: 0.05rem 0.55rem;
+  border-radius: 999px; background: var(--surface-muted); color: var(--muted);
+  font-size: 0.8rem; font-weight: 700; vertical-align: middle;
+}
+.gui-api-signature {
+  font-weight: 700; background: var(--surface-muted); color: var(--text);
+}
+.gui-api-desc { margin: 0.35rem 0 0; overflow-wrap: anywhere; }
+.gui-api-meta { margin: 0.25rem 0 0; color: var(--muted); font-size: 0.9rem; overflow-wrap: anywhere; }
+.gui-api-group-title { font-size: 0.95rem; margin: 1rem 0 0.3rem; }
+.gui-api-sub { margin-top: 0.55rem; }
+.gui-api-sub-title { font-size: 0.85rem; font-weight: 700; color: var(--muted); }
+.gui-api-sub .gui-api-list { margin-left: 0.9rem; }
+pre.gui-help-code {
+  background: #14202e; color: #e6edf3; border-radius: var(--radius);
+  padding: 1rem 1.1rem; overflow-x: auto; font-size: 0.92rem; line-height: 1.55;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  max-width: 100%;
+}
+pre.gui-help-code code { background: transparent; padding: 0; color: inherit; }
+.gui-api-item pre.gui-help-code { margin: 0.5rem 0 0; }
+
+@media (max-width: 820px) {
+  .gui-screen { padding: 0.85rem; }
+  .gui-titlebar { padding: 0.5rem 0.75rem; }
+}

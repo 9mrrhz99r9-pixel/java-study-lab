@@ -70,7 +70,7 @@ export function projectNewPage(root) {
         <div class="field"><label for="new-type">種類</label>
           <select id="new-type">
             <option value="console">コンソールアプリ</option>
-            <option value="gui">GUIアプリ（プレビューは未実装）</option>
+            <option value="gui">GUIアプリ（独自GUI API）</option>
           </select></div>
         <button type="submit" class="btn primary">空のプロジェクトを作成</button>
       </form>
@@ -163,12 +163,14 @@ export function projectEditPage(root, { projectId }) {
         </div>
       </div>
     </div>
-    <div data-role="console"></div>
     ${project.type === 'gui'
-      ? `<div class="notice warn"><strong>GUIシミュレーターは未実装です。</strong>
-           GUIプレビュー画面で現在の状態を確認できます。コンソール実行は通常のJavaコードとして扱われます。</div>`
+      ? `<div class="notice"><strong>GUIアプリです。</strong>
+           「実行」すると下にGUIプレビューが表示され、ボタンや入力欄を操作できます。
+           GUIはアプリ独自API（実際のJava標準APIとは別仕様）で、Javaコードで部品を作成します。</div>`
       : ''}
-    ${simulatorScopeHtml()}`;
+    <div data-role="gui-preview"></div>
+    <div data-role="console"></div>
+    ${simulatorScopeHtml({ guiHelp: project.type === 'gui' })}`;
 
   const tabsEl = root.querySelector('[data-role="file-tabs"]');
   const codeEl = root.querySelector('[data-role="code"]');
@@ -430,6 +432,7 @@ export function projectEditPage(root, { projectId }) {
       const target = findProject(s, project.id);
       if (target) { target.runCount = project.runCount; saveProjects(s); }
     },
+    { guiContainer: root.querySelector('[data-role="gui-preview"]') },
   );
 
   codeEl.value = project.files[current].content;
@@ -455,7 +458,7 @@ export function projectSettingsPage(root, { projectId }) {
         <div class="field"><label for="p-type">種類</label>
           <select id="p-type">
             <option value="console" ${project.type === 'console' ? 'selected' : ''}>コンソールアプリ</option>
-            <option value="gui" ${project.type === 'gui' ? 'selected' : ''}>GUIアプリ（プレビューは未実装）</option>
+            <option value="gui" ${project.type === 'gui' ? 'selected' : ''}>GUIアプリ（独自GUI API）</option>
           </select></div>
         <p class="small muted">ファイル数 ${project.files.length} / ${LIMITS.maxFilesPerProject}、
           容量 ${esc(fmtBytes(projectBytes(project)))} / 1MB、実行回数 ${project.runCount}回</p>
@@ -549,20 +552,43 @@ export function trashPage(root) {
   });
 }
 
-// ---- GUIプレビュー（未実装） ----
+// ---- GUIプレビュー ----
 export function guiPreviewPage(root, { projectId } = {}) {
   const state = loadProjects();
   const project = projectId ? findProject(state, projectId) : null;
+  if (!project) {
+    const guiProjects = activeProjects(state).filter((p) => p.type === 'gui');
+    root.innerHTML = `
+      <h1>GUIプレビュー</h1>
+      <p class="muted">アプリ独自のGUI API（実際のJava標準APIとは別仕様）で作成した
+      GUIアプリをここで実行・操作できます。ドラッグ＆ドロップ式ではなく、Javaコードで部品を作成します。</p>
+      ${guiProjects.length
+        ? `<div class="card"><h2 style="margin-top:0">GUIプロジェクト</h2>
+           ${guiProjects.map((p) => `<p><a href="#/gui/${p.id}"><strong>${esc(p.name)}</strong></a>
+             <span class="muted small">最終更新 ${esc(fmtDateTime(p.updatedAt))}</span></p>`).join('')}
+           </div>`
+        : emptyState('GUIプロジェクトがまだありません',
+          'プロジェクト作成で「GUIアプリ」テンプレートを選ぶと、動くカウンター例から始められます。')}
+      <p><a class="btn primary" href="#/project-new">新規プロジェクトを作成</a></p>
+      ${simulatorScopeHtml({ guiHelp: true })}`;
+    return;
+  }
   root.innerHTML = `
-    ${project ? `<p><a href="#/project/${project.id}">← エディターに戻る</a></p>` : ''}
-    <h1>GUIプレビュー</h1>
-    <div class="notice warn">
-      <strong>GUIシミュレーターは未実装です（準備中）。</strong>
-      将来、アプリ独自のGUI API（実際のJava標準APIとは別仕様）でボタン・ラベル・テキスト入力欄・
-      チェックボックス・選択リスト・画像・複数画面を作成し、ここでプレビューできるようにする予定です。
-    </div>
-    ${project ? `<div class="card"><h2 style="margin-top:0">${esc(project.name)}</h2>
-      <p class="muted">種類: ${esc(TYPE_LABELS[project.type] || project.type)} / ファイル数: ${project.files.length}</p>
-      <p>コードの編集とコンソール実行はエディター画面で利用できます。</p>
-      <a class="btn primary" href="#/project/${project.id}">エディターを開く</a></div>` : ''}`;
+    <p><a href="#/project/${project.id}">← エディターに戻る</a></p>
+    <h1>GUIプレビュー: ${esc(project.name)}</h1>
+    <p class="muted">「実行」を押すとGUIが表示されます。ボタン・入力欄・チェックボックス・
+    選択リストを操作でき、コンソール出力も下に表示されます。停止ボタンでいつでも止められます。</p>
+    <div data-role="gui-preview"></div>
+    <div data-role="console"></div>
+    ${simulatorScopeHtml({ guiHelp: true })}`;
+  mountConsole(
+    root.querySelector('[data-role="console"]'),
+    () => project.files.map((f) => ({ name: f.name, content: f.content })),
+    () => {
+      const s = loadProjects();
+      const target = findProject(s, project.id);
+      if (target) { target.runCount += 1; saveProjects(s); }
+    },
+    { guiContainer: root.querySelector('[data-role="gui-preview"]') },
+  );
 }
