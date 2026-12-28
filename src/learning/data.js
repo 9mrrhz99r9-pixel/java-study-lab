@@ -1,5 +1,15 @@
 // Java Study Lab 学習データ
 // material が null、questions が空配列、challenge が null のレッスンは「準備中」として表示する想定です。
+// コース1項目5〜15の教材は course1-material.js に分けて定義しています。
+
+import {
+  COURSE1_LESSONS_05_08,
+  COURSE1_LESSONS_09_11,
+  COURSE1_LESSONS_12_14,
+  COURSE1_LESSON_15,
+} from './course1-material.js';
+
+export { COMPREHENSIVE_TASKS } from './course1-material.js';
 
 export const DIFFICULTIES = ['入門', '基礎', '応用', '発展'];
 
@@ -777,17 +787,10 @@ public class Main {
           expectedIncludes: ['Java入門は2500円', 'Python入門は2000円'],
         },
       },
-      emptyLesson('c1-l05', '引数付きコンストラクタ・オーバーロード'),
-      emptyLesson('c1-l06', 'カプセル化'),
-      emptyLesson('c1-l07', 'カプセル化の演習'),
-      emptyLesson('c1-l08', 'クラスの総合演習'),
-      emptyLesson('c1-l09', '継承・extends'),
-      emptyLesson('c1-l10', 'オーバーライド・super'),
-      emptyLesson('c1-l11', '継承の応用'),
-      emptyLesson('c1-l12', 'ポリモーフィズム'),
-      emptyLesson('c1-l13', 'ポリモーフィズムの演習'),
-      emptyLesson('c1-l14', '継承・ポリモーフィズムの総合演習'),
-      emptyLesson('c1-l15', '模擬試験'),
+      ...COURSE1_LESSONS_05_08,
+      ...COURSE1_LESSONS_09_11,
+      ...COURSE1_LESSONS_12_14,
+      COURSE1_LESSON_15,
     ],
   },
   {
