@@ -6,6 +6,8 @@ import {
   SUPPORTED_FEATURES,
   UNSUPPORTED_FEATURES,
 } from '../src/simulator/java-sim.js';
+import { COURSES } from '../src/learning/data.js';
+import { TEMPLATES } from '../src/sandbox/projects.js';
 
 /** 1ファイルの Main クラスで包むヘルパー */
 function runMain(body, inputs = [], options = {}) {
@@ -24,9 +26,15 @@ function runSource(content, inputs = [], options = {}) {
 
 test('対応・未対応範囲が公開されている', () => {
   assert.ok(SUPPORTED_FEATURES.length > 0);
-  assert.ok(UNSUPPORTED_FEATURES.some((s) => s.includes('インスタンス')));
-  assert.ok(UNSUPPORTED_FEATURES.some((s) => s.includes('継承')));
-  assert.ok(UNSUPPORTED_FEATURES.some((s) => s.includes('switch')));
+  // オブジェクト指向は対応済みとして表示される
+  assert.ok(SUPPORTED_FEATURES.some((s) => s.includes('コンストラクタ')));
+  assert.ok(SUPPORTED_FEATURES.some((s) => s.includes('継承')));
+  assert.ok(SUPPORTED_FEATURES.some((s) => s.includes('switch')));
+  assert.ok(!UNSUPPORTED_FEATURES.some((s) => s.includes('継承（extends')));
+  // 未対応のものは未対応として表示される
+  assert.ok(UNSUPPORTED_FEATURES.some((s) => s.includes('interface')));
+  assert.ok(UNSUPPORTED_FEATURES.some((s) => s.includes('例外処理')));
+  assert.ok(UNSUPPORTED_FEATURES.some((s) => s.includes('コレクション')));
 });
 
 test('println / print / 引数なし println で出力できる', () => {
@@ -326,69 +334,610 @@ test('出力上限で止まる', () => {
   assert.equal(output, '0\n1\n2\n3\n4\n');
 });
 
-test('new によるクラス生成は unsupported', () => {
-  const { error } = runSource(`
+test('new によるクラス生成とフィールドの独立性', () => {
+  const { output, error } = runSource(`
+class Dog {
+  String name;
+  int age;
+}
 public class Main {
   public static void main(String[] args) {
-    Dog dog = new Dog();
-    System.out.println(dog);
+    Dog pochi = new Dog();
+    pochi.name = "ポチ";
+    pochi.age = 3;
+    Dog hachi = new Dog();
+    hachi.name = "ハチ";
+    hachi.age = 5;
+    pochi.age++;
+    pochi.age += 10;
+    System.out.println(pochi.name + "は" + pochi.age + "歳");
+    System.out.println(hachi.name + "は" + hachi.age + "歳");
   }
-}
-class Dog {
 }`);
-  assert.equal(error.kind, 'unsupported');
+  assert.equal(error, null);
+  assert.equal(output, 'ポチは14歳\nハチは5歳\n');
 });
 
-test('extends は unsupported', () => {
-  const { error } = runSource(`
-public class Main {
-  public static void main(String[] args) {
-    System.out.println("hi");
+test('インスタンスメソッド（戻り値・フィールド変更）', () => {
+  const { output, error } = runSource(`
+class Counter {
+  int count = 0;
+  void increment() { count++; }
+  int getCount() { return count; }
+  int addAndGet(int n) {
+    count += n;
+    return count;
   }
 }
-class Puppy extends Dog {
-}
-class Dog {
+public class Main {
+  public static void main(String[] args) {
+    Counter a = new Counter();
+    Counter b = new Counter();
+    a.increment();
+    a.increment();
+    b.increment();
+    System.out.println(a.getCount() + "," + b.getCount());
+    System.out.println(a.addAndGet(10));
+  }
 }`);
-  assert.equal(error.kind, 'unsupported');
+  assert.equal(error, null);
+  assert.equal(output, '2,1\n12\n');
+});
+
+test('コンストラクタ・オーバーロード・this(...) 委譲・デフォルトコンストラクタ', () => {
+  const { output, error } = runSource(`
+class Book {
+  String title;
+  int price;
+  Book() {
+    this("無題", 0);
+  }
+  Book(String title) {
+    this(title, 1000);
+  }
+  Book(String title, int price) {
+    this.title = title;
+    this.price = price;
+  }
+  void show() {
+    System.out.println(title + "は" + price + "円");
+  }
+}
+class Empty {
+  int x = 42;
+}
+public class Main {
+  public static void main(String[] args) {
+    new Book().show();
+    new Book("Java入門").show();
+    new Book("応用編", 2500).show();
+    System.out.println(new Empty().x);
+  }
+}`);
+  assert.equal(error, null);
+  assert.equal(output, '無題は0円\nJava入門は1000円\n応用編は2500円\n42\n');
+});
+
+test('引数付きコンストラクタのみのクラスを引数なしで作ると型エラー＋ヒント', () => {
+  const { error } = runSource(`
+class Book {
+  Book(String title) { }
+}
+public class Main {
+  public static void main(String[] args) {
+    Book b = new Book();
+  }
+}`);
+  assert.equal(error.kind, 'type');
+  assert.ok(error.hint.includes('デフォルトコンストラクタ'));
+  assert.equal(error.lesson, '#/lesson/course1/c1-l04');
+});
+
+test('フィールド初期化子と初期化ブロックの実行順序', () => {
+  const { output, error } = runSource(`
+class Order {
+  int a = log("field a");
+  {
+    System.out.println("init block");
+    a = 10;
+  }
+  int b = log("field b");
+  Order() {
+    System.out.println("constructor a=" + a + " b=" + b);
+  }
+  static int log(String s) {
+    System.out.println(s);
+    return 1;
+  }
+}
+public class Main {
+  public static void main(String[] args) {
+    new Order();
+  }
+}`);
+  assert.equal(error, null);
+  assert.equal(output, 'field a\ninit block\nfield b\nconstructor a=10 b=1\n');
+});
+
+test('this による同名フィールドと引数の区別、this の返却', () => {
+  const { output, error } = runSource(`
+class Person {
+  String name;
+  Person(String name) {
+    this.name = name;
+  }
+  Person rename(String name) {
+    this.name = name;
+    return this;
+  }
+}
+public class Main {
+  public static void main(String[] args) {
+    Person p = new Person("山田");
+    System.out.println(p.rename("佐藤").name);
+  }
+}`);
+  assert.equal(error, null);
+  assert.equal(output, '佐藤\n');
+});
+
+test('カプセル化: private フィールドへの他クラスからのアクセスは型エラー＋修正例', () => {
+  const { error } = runSource(`
+class Account {
+  private int balance = 1000;
+  int getBalance() { return balance; }
+  void deposit(int amount) { balance += amount; }
+}
+public class Main {
+  public static void main(String[] args) {
+    Account a = new Account();
+    System.out.println(a.balance);
+  }
+}`);
+  assert.equal(error.kind, 'type');
+  assert.ok(error.message.includes('private'));
+  assert.ok(error.hint.includes('getter'));
+  assert.equal(error.lesson, '#/lesson/course1/c1-l06');
+});
+
+test('カプセル化: getter / setter 経由なら正常動作し、private メソッドも守られる', () => {
+  const ok = runSource(`
+class Account {
+  private int balance = 1000;
+  public int getBalance() { return balance; }
+  public void setBalance(int balance) { this.balance = balance; }
+  private void secret() { System.out.println("secret"); }
+  public void reveal() { secret(); }
+}
+public class Main {
+  public static void main(String[] args) {
+    Account a = new Account();
+    a.setBalance(500);
+    System.out.println(a.getBalance());
+    a.reveal();
+  }
+}`);
+  assert.equal(ok.error, null);
+  assert.equal(ok.output, '500\nsecret\n');
+
+  const ng = runSource(`
+class Account {
+  private void secret() { }
+}
+public class Main {
+  public static void main(String[] args) {
+    new Account().secret();
+  }
+}`);
+  assert.equal(ng.error.kind, 'type');
+  assert.ok(ng.error.message.includes('private'));
+});
+
+test('継承・オーバーライド・ポリモーフィズム・super', () => {
+  const { output, error } = runSource(`
+class Animal {
+  String name;
+  Animal(String name) { this.name = name; }
+  void speak() { System.out.println(name + "が鳴いた"); }
+  String kind() { return "動物"; }
+}
+class Dog extends Animal {
+  Dog(String name) { super(name); }
+  @Override
+  void speak() {
+    super.speak();
+    System.out.println(name + "がワンと鳴いた");
+  }
+  @Override
+  String kind() { return "犬"; }
+}
+public class Main {
+  static void introduce(Animal a) {
+    System.out.println(a.kind() + ": " + a.name);
+    a.speak();
+  }
+  public static void main(String[] args) {
+    Animal a = new Dog("ポチ");
+    introduce(a);
+    introduce(new Animal("名無し"));
+  }
+}`);
+  assert.equal(error, null);
+  assert.equal(
+    output,
+    '犬: ポチ\nポチが鳴いた\nポチがワンと鳴いた\n動物: 名無し\n名無しが鳴いた\n',
+  );
+});
+
+test('super.フィールドで隠蔽された親フィールドを参照できる', () => {
+  const { output, error } = runSource(`
+class Parent {
+  String label = "親";
+}
+class Child extends Parent {
+  String label = "子";
+  void show() {
+    System.out.println(label);
+    System.out.println(super.label);
+    System.out.println(this.label);
+  }
+}
+public class Main {
+  public static void main(String[] args) {
+    Child c = new Child();
+    c.show();
+    Parent p = c;
+    System.out.println(p.label);
+  }
+}`);
+  assert.equal(error, null);
+  assert.equal(output, '子\n親\n子\n親\n');
+});
+
+test('instanceof・Object 型・ダウンキャスト（成功と失敗）', () => {
+  const ok = runSource(`
+class Animal { }
+class Dog extends Animal {
+  void bark() { System.out.println("ワン"); }
+}
+public class Main {
+  public static void main(String[] args) {
+    Object o = new Dog();
+    System.out.println(o instanceof Dog);
+    System.out.println(o instanceof Animal);
+    System.out.println(o instanceof String);
+    Animal a = null;
+    System.out.println(a instanceof Dog);
+    if (o instanceof Dog) {
+      Dog d = (Dog) o;
+      d.bark();
+    }
+  }
+}`);
+  assert.equal(ok.error, null);
+  assert.equal(ok.output, 'true\ntrue\nfalse\nfalse\nワン\n');
+
+  const ng = runSource(`
+class Animal { }
+class Dog extends Animal { }
+class Cat extends Animal { }
+public class Main {
+  public static void main(String[] args) {
+    Animal a = new Cat();
+    Dog d = (Dog) a;
+    System.out.println(d);
+  }
+}`);
+  assert.equal(ng.error.kind, 'runtime');
+  assert.ok(ng.error.message.includes('ClassCastException'));
+  assert.ok(ng.error.hint.includes('instanceof'));
+});
+
+test('オブジェクト配列と共変・拡張 for', () => {
+  const { output, error } = runSource(`
+class Animal {
+  String name;
+  Animal(String name) { this.name = name; }
+}
+class Dog extends Animal {
+  Dog(String name) { super(name); }
+}
+public class Main {
+  public static void main(String[] args) {
+    Dog[] dogs = {new Dog("ポチ"), new Dog("ハチ")};
+    Animal[] animals = dogs;
+    Object[] objects = dogs;
+    System.out.println(animals.length + "," + objects.length);
+    for (Animal a : animals) {
+      System.out.println(a.name);
+    }
+    Dog[] empty = new Dog[2];
+    System.out.println(empty[0]);
+    empty[1] = new Dog("シロ");
+    System.out.println(empty[1].name);
+  }
+}`);
+  assert.equal(error, null);
+  assert.equal(output, '2,2\nポチ\nハチ\nnull\nシロ\n');
+});
+
+test('null 参照は実行時エラーでヒント付き', () => {
+  const { error } = runSource(`
+class Dog {
+  String name;
+  void bark() { System.out.println("ワン"); }
+}
+public class Main {
+  public static void main(String[] args) {
+    Dog dog = null;
+    dog.bark();
+  }
+}`);
+  assert.equal(error.kind, 'runtime');
+  assert.ok(error.message.includes('NullPointerException'));
+  assert.ok(error.hint.includes('new'));
+  assert.equal(error.lesson, '#/lesson/course1/c1-l02');
+});
+
+test('未定義クラス・未定義メソッド・引数不一致は型エラー', () => {
+  const undefClass = runMain('Foo f = new Foo();');
+  assert.equal(undefClass.error.kind, 'type');
+  assert.ok(undefClass.error.message.includes('Foo'));
+
+  const undefMethod = runSource(`
+class Dog { }
+public class Main {
+  public static void main(String[] args) {
+    new Dog().bark();
+  }
+}`);
+  assert.equal(undefMethod.error.kind, 'type');
+  assert.ok(undefMethod.error.message.includes('bark'));
+
+  const argMismatch = runSource(`
+class Calc {
+  int add(int a, int b) { return a + b; }
+}
+public class Main {
+  public static void main(String[] args) {
+    System.out.println(new Calc().add(1));
+  }
+}`);
+  assert.equal(argMismatch.error.kind, 'type');
+  assert.ok(argMismatch.error.hint.includes('add(int, int)'));
+
+  const argType = runSource(`
+class Calc {
+  int add(int a, int b) { return a + b; }
+}
+public class Main {
+  public static void main(String[] args) {
+    System.out.println(new Calc().add("x", 2));
+  }
+}`);
+  assert.equal(argType.error.kind, 'type');
+});
+
+test('複数ファイル連携（クラス生成・継承）', () => {
+  const files = [
+    {
+      name: 'Main.java',
+      content: `
+public class Main {
+  public static void main(String[] args) {
+    Animal a = new Dog("ポチ");
+    a.speak();
+  }
+}`,
+    },
+    {
+      name: 'Animal.java',
+      content: `
+public class Animal {
+  String name;
+  Animal(String name) { this.name = name; }
+  void speak() { System.out.println(name + "が鳴いた"); }
+}`,
+    },
+    {
+      name: 'Dog.java',
+      content: `
+public class Dog extends Animal {
+  Dog(String name) { super(name); }
+  @Override
+  void speak() { System.out.println(name + "がワンと鳴いた"); }
+}`,
+    },
+  ];
+  const { output, error } = runJavaSync(files);
+  assert.equal(error, null);
+  assert.equal(output, 'ポチがワンと鳴いた\n');
+});
+
+test('toString オーバーライドと既定表示、equals', () => {
+  const { output, error } = runSource(`
+class Point {
+  int x;
+  int y;
+  Point(int x, int y) { this.x = x; this.y = y; }
+  @Override
+  public String toString() { return "(" + x + ", " + y + ")"; }
+  @Override
+  public boolean equals(Object other) {
+    if (!(other instanceof Point)) return false;
+    Point p = (Point) other;
+    return x == p.x && y == p.y;
+  }
+}
+class Plain { }
+public class Main {
+  public static void main(String[] args) {
+    Point p = new Point(1, 2);
+    System.out.println(p);
+    System.out.println("点は" + p + "です");
+    System.out.println(String.valueOf(p));
+    System.out.println(p.equals(new Point(1, 2)));
+    System.out.println(p.equals(new Point(3, 4)));
+    Plain a = new Plain();
+    Plain b = a;
+    System.out.println(a.equals(b));
+    System.out.println(a.equals(new Plain()));
+    System.out.println(a.toString().startsWith("Plain@"));
+  }
+}`);
+  assert.equal(error, null);
+  assert.equal(
+    output,
+    '(1, 2)\n点は(1, 2)です\n(1, 2)\ntrue\nfalse\ntrue\nfalse\ntrue\n',
+  );
+});
+
+test('static メソッドからインスタンスメンバーを直接使うと分かりやすい型エラー', () => {
+  const fieldError = runSource(`
+class Counter {
+  int count;
+  public static void main(String[] args) {
+    System.out.println(count);
+  }
+}`);
+  assert.equal(fieldError.error.kind, 'type');
+  assert.ok(fieldError.error.hint.includes('new Counter()'));
+
+  const methodError = runSource(`
+class Counter {
+  void increment() { }
+  public static void main(String[] args) {
+    increment();
+  }
+}`);
+  assert.equal(methodError.error.kind, 'type');
+  assert.ok(methodError.error.message.includes('static'));
+
+  const classCallError = runSource(`
+class Counter {
+  void increment() { }
+}
+public class Main {
+  public static void main(String[] args) {
+    Counter.increment();
+  }
+}`);
+  assert.equal(classCallError.error.kind, 'type');
+  assert.ok(classCallError.error.hint.includes('new Counter()'));
+});
+
+test('無限再帰生成（フィールド初期化子・コンストラクタ）が上限で止まる', () => {
+  const fieldRecursion = runSource(`
+class Node {
+  Node next = new Node();
+}
+public class Main {
+  public static void main(String[] args) {
+    new Node();
+  }
+}`);
+  assert.equal(fieldRecursion.error.kind, 'limit');
+
+  const ctorRecursion = runSource(`
+class Node {
+  Node() {
+    Node n = new Node();
+  }
+}
+public class Main {
+  public static void main(String[] args) {
+    new Node();
+  }
+}`);
+  assert.equal(ctorRecursion.error.kind, 'limit');
+});
+
+test('switch 文（フォールスルー・文字列・default）', () => {
+  const { output, error } = runMain(`
+    int x = 2;
+    switch (x) {
+      case 1:
+        System.out.println("one");
+        break;
+      case 2:
+        System.out.println("two");
+      case 3:
+        System.out.println("two or three");
+        break;
+      default:
+        System.out.println("other");
+    }
+    String day = "土";
+    switch (day) {
+      case "土":
+      case "日":
+        System.out.println("休み");
+        break;
+      default:
+        System.out.println("平日");
+    }
+  `);
+  assert.equal(error, null);
+  assert.equal(output, 'two\ntwo or three\n休み\n');
 });
 
 test('その他の未対応構文も unsupported になる', () => {
   const cases = [
-    // switch
-    `int x = 1; switch (x) { case 1: System.out.println(1); break; }`,
     // try / catch
     `try { System.out.println(1); } catch (Exception e) { }`,
     // コレクション
     `java.util.ArrayList<String> list = new java.util.ArrayList<>();`,
     // ラムダ
     `int x = 1; System.out.println(x); Runnable r = () -> System.out.println(1);`,
+    // interface
+    null,
   ];
   for (const body of cases) {
+    if (body === null) continue;
     const { error } = runMain(body);
     assert.equal(error?.kind, 'unsupported', `body: ${body}`);
   }
 
-  // コンストラクタ定義
-  const ctor = runSource(`
+  const iface = runSource(`
+interface Runner {
+  void run();
+}
 public class Main {
-  Main() {
-  }
-  public static void main(String[] args) {
-  }
+  public static void main(String[] args) { }
 }`);
-  assert.equal(ctor.error.kind, 'unsupported');
+  assert.equal(iface.error.kind, 'unsupported');
 
-  // 非 static メソッド
-  const instanceMethod = runSource(`
+  const annotation = runSource(`
 public class Main {
-  void hello() {
-    System.out.println("hi");
-  }
-  public static void main(String[] args) {
-  }
+  @Deprecated
+  static void old() { }
+  public static void main(String[] args) { }
 }`);
-  assert.equal(instanceMethod.error.kind, 'unsupported');
+  assert.equal(annotation.error.kind, 'unsupported');
+});
+
+test('教材コード例（コース1レッスン2〜4）が実行できて実行結果と一致する', () => {
+  const course1 = COURSES.find((c) => c.id === 'course1');
+  for (const lessonId of ['c1-l02', 'c1-l03', 'c1-l04']) {
+    const lesson = course1.lessons.find((l) => l.id === lessonId);
+    assert.ok(lesson?.material, `${lessonId} の教材がある`);
+    const { output, error } = runJavaSync([
+      { name: 'Main.java', content: lesson.material.code },
+    ]);
+    assert.equal(error, null, `${lessonId}: ${error?.message}`);
+    assert.equal(output, `${lesson.material.result}\n`, lessonId);
+  }
+});
+
+test('成績管理システムテンプレートがクラスを使って実行できる', () => {
+  const template = TEMPLATES.find((t) => t.id === 'grades');
+  assert.ok(template.files[0].content.includes('class Student'));
+  const { output, error } = runJavaSync(template.files);
+  assert.equal(error, null);
+  assert.equal(
+    output,
+    'Aさん: 85点\nBさん: 92点\nCさん: 67点\nDさん: 78点\n平均: 80.5点\n最高点: 92点\n',
+  );
 });
 
 test('構文エラーは行番号付き syntax エラー', () => {
@@ -448,4 +997,36 @@ test('記号だけの文字列リテラルを演算子と誤認しない', () =>
   const r = runJavaSync([{ name: 'Main.java', content: code }]);
   assert.equal(r.error, null);
   assert.equal(r.output, '+\n-\n;\n(\ntrue\nplus\n');
+});
+
+test('オーバーロード解決は宣言型で行われ、親型から子型への代入は型エラー', () => {
+  const { output, error } = runSource(`
+class Animal { }
+class Dog extends Animal { }
+class Printer {
+  String label(Animal a) { return "動物"; }
+  String label(Dog d) { return "犬"; }
+}
+public class Main {
+  public static void main(String[] args) {
+    Printer p = new Printer();
+    Animal a = new Dog();
+    System.out.println(p.label(a));
+    System.out.println(p.label(new Dog()));
+  }
+}`);
+  assert.equal(error, null);
+  assert.equal(output, '動物\n犬\n');
+
+  const ng = runSource(`
+class Animal { }
+class Dog extends Animal { }
+public class Main {
+  public static void main(String[] args) {
+    Animal a = new Dog();
+    Dog d = a;
+  }
+}`);
+  assert.equal(ng.error.kind, 'type');
+  assert.ok(ng.error.hint.includes('キャスト'));
 });

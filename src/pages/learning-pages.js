@@ -214,8 +214,9 @@ export function lessonPage(root, { courseId, lessonId, mode = 'material' }) {
         <h2>説明</h2><p>${esc(m.explanation)}</p>
         <h2>身近な例え</h2><p>${esc(m.analogy)}</p>
         <h2>Javaコード例</h2><pre class="code-block">${esc(m.code)}</pre>
-        <p class="small muted">※ クラス生成・インスタンスなどは現在のコンソールシミュレーターでは未対応のため、
-        このコード例をそのままサンドボックスで実行できない場合があります（実行結果は教材として正しいものです）。</p>
+        <p class="small muted">※ このコード例はサンドボックスのコンソールシミュレーターで実行できます
+        （クラス生成・インスタンス・コンストラクタ・継承などに対応しています。
+        対応範囲外の構文を含む場合は「未対応」と表示されます）。</p>
         <h2>実行結果</h2><pre class="code-block output-block">${esc(m.result)}</pre>
         <h2>重要ポイント</h2>
         <ul>${m.points.map((pt) => `<li>${esc(pt)}</li>`).join('')}</ul>

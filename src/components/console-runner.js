@@ -5,6 +5,7 @@ import { esc } from '../utils/ui.js';
 
 const ERROR_LABELS = {
   syntax: '構文エラー',
+  type: '型・構造エラー',
   runtime: '実行時エラー',
   unsupported: '未対応の構文',
   limit: '実行制限',
@@ -68,6 +69,19 @@ export function mountConsole(container, getFiles, onFinish) {
     outputEl.scrollTop = outputEl.scrollHeight;
   }
 
+  function appendLessonLink(href) {
+    const span = document.createElement('span');
+    span.className = 'console-system';
+    span.textContent = '関連教材: ';
+    const link = document.createElement('a');
+    link.href = href;
+    link.textContent = 'このテーマの教材を見る';
+    span.appendChild(link);
+    span.appendChild(document.createTextNode('\n'));
+    outputEl.appendChild(span);
+    outputEl.scrollTop = outputEl.scrollHeight;
+  }
+
   function finish(result) {
     gen = null;
     runBtn.disabled = false;
@@ -111,6 +125,13 @@ export function mountConsole(container, getFiles, onFinish) {
         const label = ERROR_LABELS[ev.kind] || 'エラー';
         const where = ev.file ? `（${ev.file}${ev.line ? ` ${ev.line}行目` : ''}）` : (ev.line ? `（${ev.line}行目）` : '');
         append(`\n[${label}]${where} ${ev.message}\n`, 'console-error');
+        if (ev.hint) {
+          append(`ヒント: ${ev.hint}\n`, 'console-system');
+        }
+        if (ev.lesson && typeof ev.lesson === 'string'
+          && ev.lesson.startsWith('#/lesson/')) {
+          appendLessonLink(ev.lesson);
+        }
         if (ev.kind === 'unsupported') {
           append('この構文は現在のシミュレーターでは未対応です。対応範囲は下の説明を確認してください。\n', 'console-system');
         }
