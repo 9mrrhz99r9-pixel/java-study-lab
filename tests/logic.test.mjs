@@ -141,3 +141,71 @@ test('data: 2コース×15項目、全30項目の教材が公開済み', () => {
   markLessonCompleted(p, COURSES[0].lessons[0].id);
   assert.ok(courseProgressPercent(p, COURSES[0]) > 0);
 });
+
+test('backup: 空データ・不正バージョン・配列値は拒否し、復元失敗時は元に戻る', () => {
+  const fmt = 'java-study-lab-backup';
+  assert.equal(validateBackup({ format: fmt, version: 1, data: {} }).ok, false);
+  assert.equal(validateBackup({ format: fmt, version: 0, data: { [KEYS.progress]: {} } }).ok, false);
+  assert.equal(validateBackup({ format: fmt, version: 1.5, data: { [KEYS.progress]: {} } }).ok, false);
+  assert.equal(validateBackup({ format: fmt, version: 1, data: { [KEYS.progress]: [] } }).ok, false);
+
+  // 2つ目のキー保存で失敗するバックエンド: 既存データが残ること
+  const backend = createMemoryBackend();
+  const store = createStorage(backend);
+  store.set(KEYS.progress, { version: 1, answers: ['keep'] });
+  const origSet = backend.setItem;
+  let calls = 0;
+  backend.setItem = (k, v) => {
+    calls += 1;
+    if (calls === 2) throw new Error('quota');
+    origSet(k, v);
+  };
+  const result = applyBackup({
+    format: fmt, version: 1,
+    data: { [KEYS.progress]: { version: 1, answers: [] }, [KEYS.projects]: { version: 1, projects: [] } },
+  }, store);
+  assert.equal(result.ok, false);
+  backend.setItem = origSet;
+  assert.deepEqual(store.get(KEYS.progress, null), { version: 1, answers: ['keep'] });
+});
+
+test('projects: ファイルが無い・形式が違うプロジェクトは保存不可', () => {
+  assert.equal(validateProject({ name: 'x', files: [] }).ok, false);
+  assert.equal(validateProject({ name: 'x', files: 'nope' }).ok, false);
+  assert.equal(validateProject({ name: 'x', files: [{ name: 'Main.java' }] }).ok, false);
+  assert.equal(validateProject({ name: 'x', files: [null] }).ok, false);
+  assert.equal(validateProject({ name: 'x', files: [{ name: 'Main.java', content: '' }] }).ok, true);
+});
+
+test('state: 型の違う保存データでも読み込みが壊れない', async () => {
+  const { storage } = await import('../src/storage/storage.js');
+  const { loadProgress, loadProjects, loadSettings } = await import('../src/storage/state.js');
+  storage.rawSet(KEYS.progress, JSON.stringify({
+    lessons: [], answers: 'x', review: null, exams: 'x', studyLog: [null, { at: '2026-01-01' }],
+  }));
+  const p = loadProgress();
+  assert.deepEqual(p.lessons, {});
+  assert.deepEqual(p.answers, []);
+  assert.deepEqual(p.review, {});
+  assert.deepEqual(p.exams, []);
+  assert.equal(p.studyLog.length, 1);
+
+  storage.rawSet(KEYS.projects, JSON.stringify({
+    projects: [
+      null, 'junk',
+      { id: 'p1', name: '空ファイル', type: 'console', files: [], runCount: 'x' },
+      { id: 'p2', name: 123, files: [{ name: 'Main.java', content: 'class Main {}' }, { bad: true }] },
+    ],
+  }));
+  const s = loadProjects();
+  assert.equal(s.projects.length, 2);
+  assert.equal(s.projects[0].files.length, 1); // Main.java が補われる
+  assert.equal(s.projects[0].files[0].name, 'Main.java');
+  assert.equal(s.projects[1].files.length, 1);
+  assert.equal(typeof s.projects[1].name, 'string');
+
+  storage.rawSet(KEYS.settings, JSON.stringify('str'));
+  const settings = loadSettings();
+  assert.equal(settings.editorFontSize, 14);
+  assert.equal(settings.defaultDifficulty, '基礎');
+});
