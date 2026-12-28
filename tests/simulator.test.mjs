@@ -5,7 +5,9 @@ import {
   runJavaSync,
   SUPPORTED_FEATURES,
   UNSUPPORTED_FEATURES,
+  FEATURE_CATEGORIES,
 } from '../src/simulator/java-sim.js';
+import { simulatorScopeHtml } from '../src/components/console-runner.js';
 import { COURSES } from '../src/learning/data.js';
 import { TEMPLATES } from '../src/sandbox/projects.js';
 
@@ -35,6 +37,47 @@ test('対応・未対応範囲が公開されている', () => {
   assert.ok(UNSUPPORTED_FEATURES.some((s) => s.includes('interface')));
   assert.ok(UNSUPPORTED_FEATURES.some((s) => s.includes('例外処理')));
   assert.ok(UNSUPPORTED_FEATURES.some((s) => s.includes('コレクション')));
+});
+
+test('対応範囲データがカテゴリ付きで総数が従来と一致する', () => {
+  // 従来の表示は対応18件・未対応10件。カテゴリ分けで増減していないこと
+  assert.equal(SUPPORTED_FEATURES.length, 18);
+  assert.equal(UNSUPPORTED_FEATURES.length, 10);
+  assert.ok(FEATURE_CATEGORIES.length >= 4);
+  const ids = new Set();
+  for (const cat of FEATURE_CATEGORIES) {
+    assert.ok(cat.id && !ids.has(cat.id), `カテゴリIDが一意: ${cat.id}`);
+    ids.add(cat.id);
+    assert.ok(cat.title.length > 0);
+    assert.ok(cat.supported.length + cat.unsupported.length > 0, `${cat.title} に項目がある`);
+    for (const item of [...cat.supported, ...cat.unsupported]) {
+      assert.ok(typeof item === 'string' && item.length > 0);
+    }
+  }
+  // 平坦な一覧はカテゴリデータから導出され、全項目がちょうど1回ずつ現れる
+  assert.deepEqual(FEATURE_CATEGORIES.flatMap((c) => c.supported), SUPPORTED_FEATURES);
+  assert.deepEqual(FEATURE_CATEGORIES.flatMap((c) => c.unsupported), UNSUPPORTED_FEATURES);
+  const all = [...SUPPORTED_FEATURES, ...UNSUPPORTED_FEATURES];
+  assert.equal(new Set(all).size, all.length, '項目の重複がない');
+});
+
+test('対応範囲表示は要約＋折りたたみ＋カテゴリ見出しと✓/×を含む', () => {
+  const html = simulatorScopeHtml();
+  assert.ok(html.includes('クラス・継承・配列・Scanner等に対応／例外処理・コレクション等は未対応'));
+  assert.ok(html.includes('<details'));
+  assert.ok(html.includes('対応範囲の詳細を見る（対応18件・未対応10件）'));
+  for (const cat of FEATURE_CATEGORIES) {
+    assert.ok(html.includes(`<h4>${cat.title}</h4>`), `見出し: ${cat.title}`);
+  }
+  assert.equal((html.match(/aria-label="対応"/g) || []).length, 18);
+  assert.equal((html.match(/aria-label="未対応"/g) || []).length, 10);
+  // 誠実な注記が残っている
+  assert.ok(html.includes('本物のJava仮想マシンではなく'));
+  assert.ok(html.includes('無限ループは自動で停止'));
+  // GUIヘルプ併記でも壊れない
+  const withGui = simulatorScopeHtml({ guiHelp: true });
+  assert.ok(withGui.includes('GUIシミュレーターの使い方'));
+  assert.ok(withGui.includes('<details'));
 });
 
 test('println / print / 引数なし println で出力できる', () => {
