@@ -1,0 +1,19 @@
+{
+  "background_color": "#f4f6f8",
+  "description": "Javaの基礎学習・問題演習・コード作成・サンドボックスを備えた学習環境",
+  "display": "standalone",
+  "icons": [
+    {
+      "purpose": "any",
+      "sizes": "1254x1254",
+      "src": "assets/icons/app-icon.PNG",
+      "type": "image/png"
+    }
+  ],
+  "lang": "ja",
+  "name": "Java Study Lab",
+  "scope": ".",
+  "short_name": "Java Study Lab",
+  "start_url": ".",
+  "theme_color": "#2563eb"
+}
