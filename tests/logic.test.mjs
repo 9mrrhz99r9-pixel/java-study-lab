@@ -129,13 +129,13 @@ test('progress: 回答記録・復習登録・定着・正答率', () => {
   assert.equal(stats.accuracy, 75);
 });
 
-test('data: 2コース×15項目、公開教材と準備中', () => {
+test('data: 2コース×15項目、全30項目の教材が公開済み', () => {
   assert.equal(COURSES.length, 2);
   for (const course of COURSES) assert.equal(course.lessons.length, 15);
-  const ready = COURSES[0].lessons.filter((l) => l.material);
-  assert.ok(ready.length >= 4);
+  const ready = COURSES.flatMap((c) => c.lessons).filter((l) => l.material);
+  assert.equal(ready.length, 30);
   const pending = COURSES.flatMap((c) => c.lessons).filter((l) => !l.material);
-  assert.ok(pending.length > 0);
+  assert.equal(pending.length, 0);
 
   const p = defaultProgress();
   markLessonCompleted(p, COURSES[0].lessons[0].id);

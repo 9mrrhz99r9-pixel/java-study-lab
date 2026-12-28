@@ -215,11 +215,13 @@ export function lessonPage(root, { courseId, lessonId, mode = 'material' }) {
         <h2>説明</h2><p>${esc(m.explanation)}</p>
         ${m.diagram ? `<h2>図解</h2><pre class="code-block">${esc(m.diagram)}</pre>` : ''}
         <h2>身近な例え</h2><p>${esc(m.analogy)}</p>
-        <h2>Javaコード例</h2><pre class="code-block">${esc(m.code)}</pre>
-        <p class="small muted">※ このコード例はサンドボックスのコンソールシミュレーターで実行できます
+        <h2>${esc(m.codeTitle || 'Javaコード例')}</h2><pre class="code-block">${esc(m.code)}</pre>
+        ${m.runnable === false
+          ? `<p class="small muted">${esc(m.codeNote || '※ このコード例はこのアプリ内では実行できません（実際の開発環境で使う例です）。')}</p>`
+          : `<p class="small muted">※ このコード例はサンドボックスのコンソールシミュレーターで実行できます
         （クラス生成・インスタンス・コンストラクタ・継承などに対応しています。
-        対応範囲外の構文を含む場合は「未対応」と表示されます）。</p>
-        <h2>実行結果</h2><pre class="code-block output-block">${esc(m.result)}</pre>
+        対応範囲外の構文を含む場合は「未対応」と表示されます）。</p>`}
+        ${m.result ? `<h2>実行結果</h2><pre class="code-block output-block">${esc(m.result)}</pre>` : ''}
         <h2>重要ポイント</h2>
         <ul>${m.points.map((pt) => `<li>${esc(pt)}</li>`).join('')}</ul>
         <div class="btn-row">
