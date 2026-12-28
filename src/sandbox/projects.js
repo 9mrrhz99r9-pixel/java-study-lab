@@ -278,23 +278,45 @@ public class Main {
     id: 'grades',
     name: '成績管理システム',
     type: 'console',
-    description: '点数の配列から合計・平均・最高点を求める',
+    description: 'Studentクラスとオブジェクト配列で成績を管理する',
     files: [{
       name: 'Main.java',
-      content: `public class Main {
+      content: `class Student {
+    private String name;
+    private int score;
+
+    Student(String name, int score) {
+        this.name = name;
+        this.score = score;
+    }
+
+    String getName() {
+        return name;
+    }
+
+    int getScore() {
+        return score;
+    }
+}
+
+public class Main {
     public static void main(String[] args) {
-        String[] names = {"Aさん", "Bさん", "Cさん", "Dさん"};
-        int[] scores = {85, 92, 67, 78};
+        Student[] students = {
+            new Student("Aさん", 85),
+            new Student("Bさん", 92),
+            new Student("Cさん", 67),
+            new Student("Dさん", 78),
+        };
         int sum = 0;
-        int max = scores[0];
-        for (int i = 0; i < scores.length; i++) {
-            System.out.println(names[i] + ": " + scores[i] + "点");
-            sum += scores[i];
-            if (scores[i] > max) {
-                max = scores[i];
+        int max = students[0].getScore();
+        for (int i = 0; i < students.length; i++) {
+            System.out.println(students[i].getName() + ": " + students[i].getScore() + "点");
+            sum += students[i].getScore();
+            if (students[i].getScore() > max) {
+                max = students[i].getScore();
             }
         }
-        double average = sum * 1.0 / scores.length;
+        double average = sum * 1.0 / students.length;
         System.out.println("平均: " + average + "点");
         System.out.println("最高点: " + max + "点");
     }
