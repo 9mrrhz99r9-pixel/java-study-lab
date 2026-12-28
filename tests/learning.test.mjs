@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { COURSES, COMPREHENSIVE_TASKS, DIFFICULTIES } from '../src/learning/data.js';
+import { KNOWLEDGE_EXTRA } from '../src/learning/knowledge-extra.js';
 import { FIXED_EXAMS, resolveFixedExam, gradeAnswers } from '../src/learning/fixed-exam.js';
 import { runJava, runJavaSync } from '../src/simulator/java-sim.js';
 
@@ -204,4 +205,47 @@ test('コース2項目5のGUI版TODO教材コードが独自GUI APIで動作す�
   assert.ok(kinds.includes('TextField') && kinds.includes('Button') && kinds.includes('Label'),
     `部品がそろっていない: ${kinds}`);
   gen.return();
+});
+
+test('知識定着は各項目8〜10問で、問題文＋コードの重複がない', () => {
+  let knowledgeTotal = 0;
+  let total = 0;
+  const seen = new Set();
+  const extraIds = new Set(Object.values(KNOWLEDGE_EXTRA).flat().map((q) => q.id));
+  assert.equal(extraIds.size, 145);
+  const targets = [
+    ...course1.lessons.slice(0, 14),
+    ...course2.lessons,
+  ];
+  assert.equal(targets.length, 29);
+  for (const lesson of targets) {
+    const knowledge = lesson.questions.filter((q) => q.mode === 'knowledge');
+    assert.ok(knowledge.length >= 8 && knowledge.length <= 10,
+      `${lesson.id} の知識定着が ${knowledge.length} 問`);
+    knowledgeTotal += knowledge.length;
+    for (const q of lesson.questions) {
+      total++;
+      assert.ok(q.prompt && q.answer && q.explanation, `${q.id} に必須項目がない`);
+      assert.ok(DIFFICULTIES.includes(q.difficulty), `${q.id} の難易度が不正`);
+      assert.ok(['choice', 'truefalse', 'fill'].includes(q.type), `${q.id} の形式が不正`);
+      if (q.type === 'choice') {
+        assert.equal(q.choices.length, 4, `${q.id} の選択肢が4つでない`);
+        assert.ok(q.choices.includes(q.answer), `${q.id} の正解が選択肢にない`);
+        assert.equal(new Set(q.choices).size, 4, `${q.id} の選択肢に重複がある`);
+      }
+      if (q.type === 'truefalse') {
+        assert.deepEqual(q.choices, ['正しい', '誤り']);
+        assert.ok(q.choices.includes(q.answer));
+      }
+      // 汎用的な問題文（「次のコードを実行すると…」等）は既存問題同士でも重なるため、
+      // 重複チェックは追加問題が既存・追加の他問題と重なっていないかを見る
+      const key = `${q.prompt}\n${q.code ?? ''}`;
+      if (extraIds.has(q.id)) {
+        assert.ok(!seen.has(key), `${q.id} の問題文＋コードが重複している`);
+      }
+      seen.add(key);
+    }
+  }
+  assert.equal(knowledgeTotal, 256);
+  assert.equal(total, 352);
 });
