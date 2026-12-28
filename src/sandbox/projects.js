@@ -1,0 +1,307 @@
+// サンドボックスのプロジェクト管理ロジック（テンプレート・制限・ゴミ箱）。
+// 状態オブジェクトを引数に取る純粋な関数群（保存は storage 層が担当）。
+
+import { uid } from '../utils/ui.js';
+
+export const LIMITS = {
+  maxActiveProjects: 10,
+  maxFilesPerProject: 20,
+  maxLinesPerFile: 1000,
+  maxBytesPerProject: 1024 * 1024, // 1MB
+  trashRetentionDays: 30,
+  warnRatio: 0.8, // 制限の80%で警告
+};
+
+export function defaultProjectsState() {
+  return { version: 1, projects: [] };
+}
+
+const encoder = new TextEncoder();
+
+// プロジェクトの保存容量（実際の保存データ量 = JSON化したバイト数）
+export function projectBytes(project) {
+  return encoder.encode(JSON.stringify(project)).length;
+}
+
+export function fileLines(content) {
+  if (!content) return 0;
+  return content.split('\n').length;
+}
+
+// 保存可否を検証する。{ok, errors:[], warnings:[]} を返す。
+export function validateProject(project) {
+  const errors = [];
+  const warnings = [];
+  if (!project.name || !project.name.trim()) errors.push('プロジェクト名を入力してください。');
+  if (project.files.length > LIMITS.maxFilesPerProject) {
+    errors.push(`ファイル数は最大${LIMITS.maxFilesPerProject}個までです（現在${project.files.length}個）。`);
+  } else if (project.files.length >= LIMITS.maxFilesPerProject * LIMITS.warnRatio) {
+    warnings.push(`ファイル数が上限（${LIMITS.maxFilesPerProject}個）に近づいています（現在${project.files.length}個）。`);
+  }
+  const names = new Set();
+  for (const file of project.files) {
+    if (!file.name || !file.name.trim()) errors.push('ファイル名が空のファイルがあります。');
+    if (names.has(file.name)) errors.push(`ファイル名「${file.name}」が重複しています。`);
+    names.add(file.name);
+    const lines = fileLines(file.content);
+    if (lines > LIMITS.maxLinesPerFile) {
+      errors.push(`「${file.name}」は${lines}行あり、上限${LIMITS.maxLinesPerFile}行を超えています。`);
+    } else if (lines >= LIMITS.maxLinesPerFile * LIMITS.warnRatio) {
+      warnings.push(`「${file.name}」が上限${LIMITS.maxLinesPerFile}行に近づいています（現在${lines}行）。`);
+    }
+  }
+  const bytes = projectBytes(project);
+  if (bytes > LIMITS.maxBytesPerProject) {
+    errors.push(`保存容量が上限1MBを超えています（現在${(bytes / 1024).toFixed(0)}KB）。コードを減らしてください。`);
+  } else if (bytes >= LIMITS.maxBytesPerProject * LIMITS.warnRatio) {
+    warnings.push(`保存容量が上限1MBに近づいています（現在${(bytes / 1024).toFixed(0)}KB）。`);
+  }
+  return { ok: errors.length === 0, errors, warnings };
+}
+
+export function activeProjects(state) {
+  return state.projects.filter((p) => !p.deletedAt);
+}
+
+export function trashedProjects(state) {
+  return state.projects.filter((p) => p.deletedAt);
+}
+
+// 30日を過ぎたゴミ箱プロジェクトを自動削除する。削除した件数を返す。
+export function purgeExpiredTrash(state, now = new Date()) {
+  const cutoff = now.getTime() - LIMITS.trashRetentionDays * 24 * 60 * 60 * 1000;
+  const before = state.projects.length;
+  state.projects = state.projects.filter(
+    (p) => !p.deletedAt || new Date(p.deletedAt).getTime() > cutoff,
+  );
+  return before - state.projects.length;
+}
+
+export function trashDaysLeft(project, now = new Date()) {
+  if (!project.deletedAt) return null;
+  const elapsed = now.getTime() - new Date(project.deletedAt).getTime();
+  const left = LIMITS.trashRetentionDays - Math.floor(elapsed / (24 * 60 * 60 * 1000));
+  return Math.max(0, left);
+}
+
+// 復元できるかどうか。できない場合は理由と対処方法を返す。
+export function canRestore(state, project) {
+  if (activeProjects(state).length >= LIMITS.maxActiveProjects) {
+    return {
+      ok: false,
+      reason: `アクティブなプロジェクトが上限の${LIMITS.maxActiveProjects}個に達しているため復元できません。`,
+      remedy: '不要なプロジェクトをゴミ箱へ移動してから、もう一度復元してください。',
+    };
+  }
+  const check = validateProject(project);
+  if (!check.ok) {
+    return { ok: false, reason: check.errors.join(' '), remedy: 'プロジェクトの内容を見直してください。' };
+  }
+  return { ok: true };
+}
+
+export function createProject(state, { name, type, templateId }, now = new Date()) {
+  if (activeProjects(state).length >= LIMITS.maxActiveProjects) {
+    return {
+      ok: false,
+      error: `アクティブなプロジェクトは最大${LIMITS.maxActiveProjects}個までです。不要なプロジェクトをゴミ箱へ移動してください。`,
+    };
+  }
+  const template = TEMPLATES.find((t) => t.id === templateId) || null;
+  const project = {
+    id: uid('project'),
+    name: (name || template?.name || '新しいプロジェクト').trim(),
+    type: type || template?.type || 'console',
+    files: template
+      ? template.files.map((f) => ({ ...f }))
+      : [{ name: 'Main.java', content: EMPTY_MAIN }],
+    createdAt: now.toISOString(),
+    updatedAt: now.toISOString(),
+    runCount: 0,
+    deletedAt: null,
+  };
+  const check = validateProject(project);
+  if (!check.ok) return { ok: false, error: check.errors.join(' ') };
+  state.projects.push(project);
+  return { ok: true, project };
+}
+
+export const EMPTY_MAIN = `public class Main {
+    public static void main(String[] args) {
+        System.out.println("Hello, Java!");
+    }
+}
+`;
+
+// 初期テンプレート6種類。コンソール系はシミュレーターの対応範囲内で動く。
+// GUIテンプレートは独自GUI APIの予定形を示すが、GUIシミュレーターは未実装。
+export const TEMPLATES = [
+  {
+    id: 'console',
+    name: 'コンソールアプリ',
+    type: 'console',
+    description: 'System.out.println と変数・繰り返しの基本形',
+    files: [{
+      name: 'Main.java',
+      content: `public class Main {
+    public static void main(String[] args) {
+        String name = "Java";
+        for (int i = 1; i <= 3; i++) {
+            System.out.println(name + " 学習 " + i + "日目");
+        }
+    }
+}
+`,
+    }],
+  },
+  {
+    id: 'gui',
+    name: 'GUIアプリ',
+    type: 'gui',
+    description: '独自GUI APIの予定形（GUIシミュレーターは未実装）',
+    files: [{
+      name: 'Main.java',
+      content: `// GUIアプリのテンプレートです。
+// 注意: GUIシミュレーターはまだ未実装のため、このコードは実行できません。
+// 将来、アプリ独自のGUI API（実際のJava標準APIとは別仕様）で
+// ボタンやラベルを作成・配置できるようにする予定です。
+//
+// 予定している書き方のイメージ:
+//   GuiWindow window = new GuiWindow("タイトル");
+//   GuiLabel label = new GuiLabel("こんにちは");
+//   GuiButton button = new GuiButton("押してね");
+//   window.add(label);
+//   window.add(button);
+//   window.show();
+
+public class Main {
+    public static void main(String[] args) {
+        System.out.println("GUIシミュレーターは未実装です");
+    }
+}
+`,
+    }],
+  },
+  {
+    id: 'number-game',
+    name: '数当てゲーム',
+    type: 'console',
+    description: 'Scannerで入力を受け取り、条件分岐で判定するゲーム',
+    files: [{
+      name: 'Main.java',
+      content: `import java.util.Scanner;
+
+public class Main {
+    public static void main(String[] args) {
+        Scanner sc = new Scanner(System.in);
+        int answer = 7;
+        int guess = 0;
+        int count = 0;
+        System.out.println("1から10の数を当ててください");
+        while (guess != answer) {
+            System.out.print("予想: ");
+            guess = sc.nextInt();
+            count++;
+            if (guess < answer) {
+                System.out.println("もっと大きいです");
+            } else if (guess > answer) {
+                System.out.println("もっと小さいです");
+            }
+        }
+        System.out.println("正解！" + count + "回で当てました");
+    }
+}
+`,
+    }],
+  },
+  {
+    id: 'calculator',
+    name: '電卓',
+    type: 'console',
+    description: '2つの数と演算子を入力して計算する',
+    files: [{
+      name: 'Main.java',
+      content: `import java.util.Scanner;
+
+public class Main {
+    public static double calc(double a, double b, String op) {
+        if (op.equals("+")) {
+            return a + b;
+        } else if (op.equals("-")) {
+            return a - b;
+        } else if (op.equals("*")) {
+            return a * b;
+        } else if (op.equals("/")) {
+            return a / b;
+        }
+        return 0;
+    }
+
+    public static void main(String[] args) {
+        Scanner sc = new Scanner(System.in);
+        System.out.print("1つ目の数: ");
+        double a = sc.nextDouble();
+        System.out.print("演算子 (+ - * /): ");
+        String op = sc.next();
+        System.out.print("2つ目の数: ");
+        double b = sc.nextDouble();
+        System.out.println("結果: " + calc(a, b, op));
+    }
+}
+`,
+    }],
+  },
+  {
+    id: 'todo',
+    name: 'TODOリスト',
+    type: 'console',
+    description: '配列でタスクを管理し、一覧表示する',
+    files: [{
+      name: 'Main.java',
+      content: `public class Main {
+    public static void main(String[] args) {
+        String[] tasks = {"Javaの復習", "問題演習", "サンドボックスで実験"};
+        boolean[] done = {true, false, false};
+        for (int i = 0; i < tasks.length; i++) {
+            String mark = "[ ]";
+            if (done[i]) {
+                mark = "[x]";
+            }
+            System.out.println(mark + " " + tasks[i]);
+        }
+    }
+}
+`,
+    }],
+  },
+  {
+    id: 'grades',
+    name: '成績管理システム',
+    type: 'console',
+    description: '点数の配列から合計・平均・最高点を求める',
+    files: [{
+      name: 'Main.java',
+      content: `public class Main {
+    public static void main(String[] args) {
+        String[] names = {"Aさん", "Bさん", "Cさん", "Dさん"};
+        int[] scores = {85, 92, 67, 78};
+        int sum = 0;
+        int max = scores[0];
+        for (int i = 0; i < scores.length; i++) {
+            System.out.println(names[i] + ": " + scores[i] + "点");
+            sum += scores[i];
+            if (scores[i] > max) {
+                max = scores[i];
+            }
+        }
+        double average = sum * 1.0 / scores.length;
+        System.out.println("平均: " + average + "点");
+        System.out.println("最高点: " + max + "点");
+    }
+}
+`,
+    }],
+  },
+];
+
+export const TYPE_LABELS = { console: 'コンソールアプリ', gui: 'GUIアプリ' };
