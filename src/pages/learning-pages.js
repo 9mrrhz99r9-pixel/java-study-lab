@@ -1,6 +1,7 @@
 // 学習系ページ: コース選択・学習内容一覧・各学習モード・模擬試験
 
-import { COURSES, DIFFICULTIES, MODES } from '../learning/data.js';
+import { COURSES, DIFFICULTIES, MODES, COMPREHENSIVE_TASKS } from '../learning/data.js';
+import { FIXED_EXAMS, resolveFixedExam, gradeAnswers } from '../learning/fixed-exam.js';
 import {
   lessonStatus, STATUS_LABELS, markLessonStarted, markLessonCompleted,
   recordAnswer, recordExam, addStudyTime, answerStats, courseProgressPercent,
@@ -212,6 +213,7 @@ export function lessonPage(root, { courseId, lessonId, mode = 'material' }) {
       <div class="card">
         <h2 style="margin-top:0">概要</h2><p>${esc(m.overview)}</p>
         <h2>説明</h2><p>${esc(m.explanation)}</p>
+        ${m.diagram ? `<h2>図解</h2><pre class="code-block">${esc(m.diagram)}</pre>` : ''}
         <h2>身近な例え</h2><p>${esc(m.analogy)}</p>
         <h2>Javaコード例</h2><pre class="code-block">${esc(m.code)}</pre>
         <p class="small muted">※ このコード例はサンドボックスのコンソールシミュレーターで実行できます
@@ -222,7 +224,9 @@ export function lessonPage(root, { courseId, lessonId, mode = 'material' }) {
         <ul>${m.points.map((pt) => `<li>${esc(pt)}</li>`).join('')}</ul>
         <div class="btn-row">
           <button type="button" class="btn primary" data-act="complete">学習完了にする</button>
-          <a class="btn" href="#/lesson/${course.id}/${lesson.id}/knowledge">知識定着へ進む</a>
+          ${lesson.id === 'c1-l15'
+            ? '<a class="btn" href="#/exam">模擬試験画面へ進む</a>'
+            : `<a class="btn" href="#/lesson/${course.id}/${lesson.id}/knowledge">知識定着へ進む</a>`}
         </div>
         <p class="small muted" data-role="complete-msg"></p>
       </div>`;
@@ -280,8 +284,8 @@ export function lessonPage(root, { courseId, lessonId, mode = 'material' }) {
 }
 
 // ---- プログラミングチャレンジ ----
-export function mountChallenge(container, course, lesson) {
-  const challenge = lesson.challenge;
+export function mountChallenge(container, course, lesson, challengeOverride = null) {
+  const challenge = challengeOverride || lesson.challenge;
   if (!challenge) {
     container.innerHTML = `<div class="notice warn"><strong>準備中</strong>：この項目のチャレンジ課題はまだ用意されていません。</div>`;
     return;
@@ -332,15 +336,26 @@ export function comprehensivePage(root) {
       if (lesson.challenge) items.push({ course, lesson });
     }
   }
+  const course1 = findCourse('course1');
   root.innerHTML = `
     <h1>総合演習</h1>
-    <p class="muted">複数の学習内容を組み合わせた実践課題です。現在は公開中の各テーマのチャレンジ課題に挑戦できます。
-    テーマ横断の総合課題は今後追加予定です（未実装）。</p>
+    <p class="muted">複数の学習内容を組み合わせた実践課題です。まずはテーマ横断の総合演習課題に挑戦し、
+    その後で各テーマのチャレンジ課題にも取り組めます。</p>
+    <h2>テーマ横断の総合演習課題</h2>
+    <div data-role="comp-tasks"></div>
+    <h2>各テーマのチャレンジ課題</h2>
     ${items.length ? items.map(({ course, lesson }) => `
       <a class="lesson-row" href="#/lesson/${course.id}/${lesson.id}/challenge">
         <span class="lesson-title">${esc(lesson.challenge.title)}</span>
         <span class="muted small">${esc(course.title)} / ${esc(lesson.title)}</span>
       </a>`).join('') : emptyState('課題は準備中です', '教材が公開されると課題が表示されます。')}`;
+  const wrap = root.querySelector('[data-role="comp-tasks"]');
+  for (const task of COMPREHENSIVE_TASKS) {
+    const lesson = course1.lessons.find((l) => l.id === task.lessonId) || course1.lessons[0];
+    const holder = document.createElement('div');
+    wrap.appendChild(holder);
+    mountChallenge(holder, course1, lesson, task);
+  }
 }
 
 // ---- 模擬試験 ----
@@ -348,9 +363,19 @@ export function examPage(root) {
   const progress = loadProgress();
   root.innerHTML = `
     <h1>模擬試験</h1>
-    <p class="muted">範囲・難易度・問題数・制限時間・合格基準を設定して受験できます（自由設定形式）。
-    固定形式の模擬試験は教材の追加に合わせて用意する予定です（未実装）。</p>
+    <p class="muted">問題・順序・制限時間・合格基準が固定された固定形式と、
+    範囲・難易度・問題数・制限時間・合格基準を設定できる自由設定形式があります。</p>
+    ${FIXED_EXAMS.map((exam) => `
     <div class="card">
+      <h2 style="margin-top:0">固定形式の模擬試験</h2>
+      <p><strong>${esc(exam.title)}</strong></p>
+      <p>${esc(exam.description)}</p>
+      <p class="small muted">問題数 ${exam.questionIds.length}問（固定・順序も固定）／
+      制限時間 ${exam.minutes}分／合格基準 正答率${exam.passPercent}%以上</p>
+      <button type="button" class="btn primary" data-fixed-exam="${esc(exam.id)}">固定形式の模擬試験を開始する</button>
+    </div>`).join('')}
+    <div class="card">
+      <h2 style="margin-top:0">自由設定の模擬試験</h2>
       <form data-role="exam-form">
         <div class="field"><label for="exam-course">コース範囲</label>
           <select id="exam-course">
@@ -376,9 +401,10 @@ export function examPage(root) {
     <h2>過去の模擬試験結果</h2>
     ${progress.exams.length ? `
       <div class="card"><table class="list">
-        <thead><tr><th>日時</th><th>問題数</th><th>正解</th><th>正答率</th><th>判定</th></tr></thead>
+        <thead><tr><th>日時</th><th>種別</th><th>問題数</th><th>正解</th><th>正答率</th><th>判定</th></tr></thead>
         <tbody>${[...progress.exams].reverse().map((e) => `
           <tr><td>${esc(String(e.at).slice(0, 16).replace('T', ' '))}</td>
+          <td>${e.examType === 'fixed' ? '固定形式' : '自由設定'}</td>
           <td>${e.total}</td><td>${e.correct}</td><td>${e.scorePercent}%</td>
           <td>${e.passed ? badge('合格', 'ok') : badge('不合格', 'ng')}</td></tr>`).join('')}
         </tbody></table></div>`
@@ -387,6 +413,24 @@ export function examPage(root) {
   const form = root.querySelector('[data-role="exam-form"]');
   const poolInfo = root.querySelector('[data-role="pool-info"]');
   const body = root.querySelector('[data-role="exam-body"]');
+
+  root.querySelectorAll('[data-fixed-exam]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const exam = FIXED_EXAMS.find((e) => e.id === btn.dataset.fixedExam);
+      if (!exam) return;
+      const picked = resolveFixedExam(exam, COURSES);
+      startExam(body, {
+        picked,
+        minutes: exam.minutes,
+        passPercent: exam.passPercent,
+        courseId: exam.courseId,
+        difficulty: null,
+        examType: 'fixed',
+        examId: exam.id,
+        title: exam.title,
+      });
+    });
+  });
 
   function pool() {
     const courseId = root.querySelector('#exam-course').value;
@@ -426,7 +470,7 @@ export function examPage(root) {
   });
 }
 
-function startExam(body, { picked, minutes, passPercent, courseId, difficulty }) {
+function startExam(body, { picked, minutes, passPercent, courseId, difficulty, examType = 'free', examId = null, title = null }) {
   const startedAt = Date.now();
   const answers = new Map(); // questionId -> value
   let timer = null;
@@ -434,7 +478,7 @@ function startExam(body, { picked, minutes, passPercent, courseId, difficulty })
 
   body.innerHTML = `
     <div class="card">
-      <p><strong>模擬試験中</strong>（${picked.length}問）　残り時間: <span data-role="timer"></span></p>
+      <p><strong>${esc(title || '模擬試験')}中</strong>（${picked.length}問）　残り時間: <span data-role="timer"></span></p>
       <div data-role="exam-questions"></div>
       <div class="btn-row"><button type="button" class="btn primary" data-act="submit">採点する</button></div>
       <div data-role="exam-result"></div>
@@ -478,16 +522,10 @@ function startExam(body, { picked, minutes, passPercent, courseId, difficulty })
     finished = true;
     if (timer) clearInterval(timer);
     const progress = loadProgress();
-    let correctCount = 0;
-    const wrongIds = [];
+    const graded = gradeAnswers(picked, answers, passPercent);
+    const correctById = new Map(graded.results.map((r) => [r.questionId, r.correct]));
     for (const { course, lesson, question } of picked) {
-      const value = answers.get(question.id);
-      const correct = question.type === 'fill'
-        ? [question.answer, ...(question.answers || [])].map(normalizeAnswer)
-          .includes(normalizeAnswer(value ?? ''))
-        : value === question.answer;
-      if (correct) correctCount += 1;
-      else wrongIds.push(question.id);
+      const correct = correctById.get(question.id);
       recordAnswer(progress, {
         questionId: question.id, lessonId: lesson.id, courseId: course.id,
         mode: 'exam', difficulty: question.difficulty, correct,
@@ -499,14 +537,13 @@ function startExam(body, { picked, minutes, passPercent, courseId, difficulty })
           <p>${esc(question.explanation)}</p>
         </div>`;
     }
-    const scorePercent = Math.round((correctCount / picked.length) * 100);
-    const passed = scorePercent >= passPercent;
+    const { correctCount, scorePercent, passed } = graded;
     recordExam(progress, {
-      id: uid('exam'), courseId, difficulty,
+      id: uid('exam'), courseId, difficulty, examType, examId, title,
       total: picked.length, correct: correctCount, scorePercent,
       passPercent, passed,
       durationSeconds: Math.round((Date.now() - startedAt) / 1000),
-      wrongQuestionIds: wrongIds,
+      wrongQuestionIds: graded.wrongQuestionIds,
     });
     saveProgress(progress);
     body.querySelector('[data-act="submit"]').disabled = true;
