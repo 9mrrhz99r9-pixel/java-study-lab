@@ -4,29 +4,81 @@ import assert from 'node:assert/strict';
 
 import { COURSES, COMPREHENSIVE_TASKS, DIFFICULTIES } from '../src/learning/data.js';
 import { FIXED_EXAMS, resolveFixedExam, gradeAnswers } from '../src/learning/fixed-exam.js';
-import { runJavaSync } from '../src/simulator/java-sim.js';
+import { runJava, runJavaSync } from '../src/simulator/java-sim.js';
 
 const course1 = COURSES[0];
 const course2 = COURSES[1];
 
-test('コース1は全15項目に教材があり、コース2は準備中のまま', () => {
+test('全30項目に教材があり、準備中の項目がない', () => {
   assert.equal(course1.lessons.length, 15);
+  assert.equal(course2.lessons.length, 15);
   for (const lesson of course1.lessons) {
     assert.ok(lesson.material, `${lesson.id} に教材がない`);
     assert.ok(lesson.material.overview && lesson.material.explanation);
     assert.ok(lesson.material.code && lesson.material.result);
     assert.ok(lesson.material.points.length > 0);
   }
-  // 項目1〜14には問題とチャレンジ課題がある
+  // コース1項目1〜14には問題とチャレンジ課題がある
   for (const lesson of course1.lessons.slice(0, 14)) {
     assert.ok(lesson.questions.length >= 6, `${lesson.id} の問題が少ない`);
     assert.ok(lesson.challenge, `${lesson.id} に課題がない`);
     assert.ok(lesson.challenge.expectedIncludes.length > 0);
   }
-  // コース2は次回対応のため準備中
+  // コース2全15項目に教材・問題・課題がある
   for (const lesson of course2.lessons) {
-    assert.equal(lesson.material, null);
-    assert.equal(lesson.questions.length, 0);
+    assert.ok(lesson.material, `${lesson.id} に教材がない`);
+    assert.ok(lesson.material.overview && lesson.material.explanation);
+    assert.ok(lesson.material.analogy && lesson.material.diagram, `${lesson.id} に例え/図解がない`);
+    assert.ok(lesson.material.code, `${lesson.id} にコード例がない`);
+    assert.ok(lesson.material.points.length > 0);
+    assert.ok(lesson.questions.length >= 6, `${lesson.id} の問題が少ない`);
+    assert.ok(lesson.challenge, `${lesson.id} に課題がない`);
+    assert.ok(lesson.challenge.expectedIncludes.length > 0);
+  }
+});
+
+test('コース2は形式・難易度が分布している', () => {
+  for (const lesson of course2.lessons) {
+    const modes = new Set(lesson.questions.map((q) => q.mode));
+    assert.ok(modes.has('knowledge'), `${lesson.id} に知識定着がない`);
+    assert.ok(modes.has('reading'), `${lesson.id} にコード読解がない`);
+    assert.ok(modes.has('create'), `${lesson.id} にコード作成がない`);
+    const diffs = new Set(lesson.questions.map((q) => q.difficulty));
+    assert.equal(diffs.size, DIFFICULTIES.length, `${lesson.id} の難易度分布が不足`);
+  }
+});
+
+test('コース2の実行可能なコード例は実行結果と一致し、実行できない例は明記されている', () => {
+  let runnableCount = 0;
+  let notRunnableCount = 0;
+  for (const lesson of course2.lessons) {
+    const m = lesson.material;
+    if (m.runnable === false) {
+      notRunnableCount++;
+      // 実行できない例には実行結果を付けず、理由を明記する
+      assert.equal(m.result, undefined, `${lesson.id} の実行できない例に実行結果がある`);
+      assert.ok(m.codeNote && (m.codeNote.includes('実行できません')
+        || m.codeNote.includes('未対応') || m.codeNote.includes('独自')),
+        `${lesson.id} に実行できない旨の明記がない`);
+    } else {
+      runnableCount++;
+      const { output, error } = runJavaSync([
+        { name: 'Main.java', content: m.code },
+      ]);
+      assert.equal(error, null, `${lesson.id} のコード例でエラー: ${error?.message}`);
+      assert.equal(output.trim(), m.result.trim(),
+        `${lesson.id} の実行結果が教材と一致しない`);
+    }
+  }
+  assert.ok(runnableCount >= 5 && notRunnableCount >= 5,
+    `実行可 ${runnableCount} / 実行不可 ${notRunnableCount} の分布が想定と違う`);
+});
+
+test('自由設定模擬試験でコース2範囲の問題プールが使える', () => {
+  const pool = course2.lessons.flatMap((l) => l.questions);
+  assert.ok(pool.length >= 90, `コース2の問題プールが少ない: ${pool.length}`);
+  for (const diff of DIFFICULTIES) {
+    assert.ok(pool.some((q) => q.difficulty === diff), `難易度 ${diff} の問題がない`);
   }
 });
 
@@ -77,6 +129,7 @@ test('コース1の教材コード例はシミュレーターで実行結果と�
 test('チャレンジ課題と総合演習課題の雛形コードが実行できる', () => {
   const challenges = [
     ...course1.lessons.filter((l) => l.challenge).map((l) => l.challenge),
+    ...course2.lessons.filter((l) => l.challenge).map((l) => l.challenge),
     ...COMPREHENSIVE_TASKS,
   ];
   assert.ok(COMPREHENSIVE_TASKS.length >= 3);
@@ -131,4 +184,24 @@ test('固定形式模擬試験: 採点と合格判定（14問正解で合格、1
   const blank = gradeAnswers(picked, new Map(), exam.passPercent);
   assert.equal(blank.correctCount, 0);
   assert.equal(blank.passed, false);
+});
+
+test('コース2項目5のGUI版TODO教材コードが独自GUI APIで動作する', () => {
+  const lesson = course2.lessons.find((l) => l.id === 'c2-l05');
+  assert.equal(lesson.material.gui, true);
+  const gen = runJava([{ name: 'Main.java', content: lesson.material.code }]);
+  let step = gen.next();
+  let snapshot = null;
+  while (!step.done) {
+    if (step.value.type === 'gui') { snapshot = step.value.snapshot; break; }
+    assert.notEqual(step.value.type, 'error', `GUI教材コードでエラー: ${step.value.message}`);
+    step = gen.next();
+  }
+  assert.ok(snapshot, 'GUIが表示される');
+  const win = snapshot.windows.find((w) => w.shown && !w.closed);
+  const screen = win.screens.find((sc) => sc.id === win.currentScreenId) ?? win.screens[0];
+  const kinds = screen.widgets.map((w) => w.kind);
+  assert.ok(kinds.includes('TextField') && kinds.includes('Button') && kinds.includes('Label'),
+    `部品がそろっていない: ${kinds}`);
+  gen.return();
 });

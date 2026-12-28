@@ -1,6 +1,5 @@
-// Java Study Lab 学習データ
-// material が null、questions が空配列、challenge が null のレッスンは「準備中」として表示する想定です。
-// コース1項目5〜15の教材は course1-material.js に分けて定義しています。
+// Java Study Lab 学習データ（全30項目の教材が公開済み）
+// コース1項目5〜15の教材は course1-material.js、コース2全15項目は course2-material.js に分けています。
 
 import {
   COURSE1_LESSONS_05_08,
@@ -8,6 +7,7 @@ import {
   COURSE1_LESSONS_12_14,
   COURSE1_LESSON_15,
 } from './course1-material.js';
+import { COURSE2_LESSONS } from './course2-material.js';
 
 export { COMPREHENSIVE_TASKS } from './course1-material.js';
 
@@ -22,14 +22,6 @@ export const MODES = [
   { id: 'comprehensive', label: '総合演習' },
   { id: 'exam', label: '模擬試験' },
 ];
-
-const emptyLesson = (id, title) => ({
-  id,
-  title,
-  material: null,
-  questions: [],
-  challenge: null,
-});
 
 export const COURSES = [
   {
@@ -798,22 +790,6 @@ public class Main {
     title: 'Java Webアプリ開発',
     description:
       '開発環境の準備からMVC、Javalin、Thymeleafを使ったTODOアプリのWeb化、データの永続化まで、JavaでWebアプリを作る流れを学びます。',
-    lessons: [
-      emptyLesson('c2-l01', 'JDK・VSCode・開発環境の準備'),
-      emptyLesson('c2-l02', 'コマンドプロンプト・Gradle'),
-      emptyLesson('c2-l03', 'クラスとメソッド'),
-      emptyLesson('c2-l04', 'MVCとController'),
-      emptyLesson('c2-l05', 'GUI版TODOアプリ'),
-      emptyLesson('c2-l06', 'HTTP通信・Javalin'),
-      emptyLesson('c2-l07', 'TODOアプリのWeb化'),
-      emptyLesson('c2-l08', 'Thymeleaf・一覧表示'),
-      emptyLesson('c2-l09', '一覧表示の実装'),
-      emptyLesson('c2-l10', 'フォーム送信・POST'),
-      emptyLesson('c2-l11', 'データ追加'),
-      emptyLesson('c2-l12', 'Model・Repository'),
-      emptyLesson('c2-l13', 'Entity'),
-      emptyLesson('c2-l14', 'ファイル永続化'),
-      emptyLesson('c2-l15', 'TODOアプリ完成'),
-    ],
+    lessons: COURSE2_LESSONS,
   },
 ];
