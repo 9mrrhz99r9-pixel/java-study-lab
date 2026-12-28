@@ -21,6 +21,9 @@ python3 -m http.server 8000
 GitHub Pages で公開する場合: リポジトリの Settings → Pages で
 「Deploy from a branch」→ ブランチ `main` / フォルダ `/ (root)` を選択してください。
 
+アプリアイコン（`assets/icons/app-icon.PNG`）と `manifest.webmanifest` を配線済みのため、
+公開後にスマートフォンのブラウザから「ホーム画面に追加」するとアイコン付きで起動できます。
+
 ## 実装状況
 
 ### 実装済み
@@ -171,7 +174,9 @@ GUIアプリテンプレートには、画面切り替えと名前入力を含�
 ## ファイル構成
 
 ```
-index.html                  エントリーポイント
+index.html                  エントリーポイント（favicon / apple-touch-icon / manifest 参照）
+manifest.webmanifest        PWAマニフェスト（ホーム画面追加用）
+assets/icons/app-icon.PNG  アプリアイコン（1254×1254）
 styles/main.css             スタイル（白・薄グレー基調、エディター/コンソールはダーク）
 src/
   app.js                    シェル（サイドバー/ドロワー）とルーター
