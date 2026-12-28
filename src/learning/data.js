@@ -8,6 +8,7 @@ import {
   COURSE1_LESSON_15,
 } from './course1-material.js';
 import { COURSE2_LESSONS } from './course2-material.js';
+import { KNOWLEDGE_EXTRA } from './knowledge-extra.js';
 
 export { COMPREHENSIVE_TASKS } from './course1-material.js';
 
@@ -793,3 +794,12 @@ public class Main {
     lessons: COURSE2_LESSONS,
   },
 ];
+
+// 知識定着の追加問題を既存問題の後ろに追加する
+// （既存問題のID・内容・順序は変えないため、学習履歴・復習・固定式模擬試験に影響しない）
+for (const course of COURSES) {
+  for (const lesson of course.lessons) {
+    const extra = KNOWLEDGE_EXTRA[lesson.id];
+    if (extra) lesson.questions = [...lesson.questions, ...extra];
+  }
+}
