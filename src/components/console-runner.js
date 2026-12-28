@@ -1,6 +1,6 @@
 // コンソールシミュレーターUI（サンドボックスとチャレンジで共用）
 
-import { runJava, SUPPORTED_FEATURES, UNSUPPORTED_FEATURES } from '../simulator/java-sim.js';
+import { runJava, FEATURE_CATEGORIES } from '../simulator/java-sim.js';
 import { renderGuiSnapshot, guiApiHelpHtml } from '../gui-simulator/gui-preview.js';
 import { esc } from '../utils/ui.js';
 
@@ -12,15 +12,38 @@ const ERROR_LABELS = {
   limit: '実行制限',
 };
 
+function scopeItemHtml(text, supported) {
+  const mark = supported ? '✓' : '×';
+  const label = supported ? '対応' : '未対応';
+  return `<li class="scope-item ${supported ? 'is-supported' : 'is-unsupported'}">
+    <span class="scope-mark" role="img" aria-label="${label}">${mark}</span>
+    <span>${esc(text)}</span>
+  </li>`;
+}
+
 export function simulatorScopeHtml(options = {}) {
+  const supportedCount = FEATURE_CATEGORIES.reduce((n, c) => n + c.supported.length, 0);
+  const unsupportedCount = FEATURE_CATEGORIES.reduce((n, c) => n + c.unsupported.length, 0);
+  const categoriesHtml = FEATURE_CATEGORIES.map((cat) => `
+      <section class="scope-cat">
+        <h4>${esc(cat.title)}</h4>
+        <ul class="scope-list">
+          ${cat.supported.map((t) => scopeItemHtml(t, true)).join('')}
+          ${cat.unsupported.map((t) => scopeItemHtml(t, false)).join('')}
+        </ul>
+      </section>`).join('');
   return `
-    <div class="card">
+    <div class="card scope-card">
       <h3>コンソールシミュレーターの対応範囲</h3>
+      <p class="scope-summary">クラス・継承・配列・Scanner等に対応／例外処理・コレクション等は未対応</p>
       <p class="small muted">本物のJava仮想マシンではなく、アプリ独自の解析・実行シミュレーターです。
-      対応していない構文は「未対応」と表示します。</p>
-      <p><strong>対応:</strong> ${SUPPORTED_FEATURES.map(esc).join(' / ')}</p>
-      <p><strong>未対応:</strong> ${UNSUPPORTED_FEATURES.map(esc).join(' / ')}</p>
-      <p class="small muted">実行ステップ・出力行数には上限があり、無限ループは自動で停止します。</p>
+      対応していない構文は「未対応」と表示します。
+      実行ステップ・出力行数には上限があり、無限ループは自動で停止します。</p>
+      <details class="scope-details">
+        <summary>対応範囲の詳細を見る（対応${supportedCount}件・未対応${unsupportedCount}件）</summary>
+        <div class="scope-grid">${categoriesHtml}
+        </div>
+      </details>
     </div>
     ${options.guiHelp ? guiApiHelpHtml() : ''}`;
 }

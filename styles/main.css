@@ -138,6 +138,46 @@ input, select, textarea { font: inherit; }
 .badge.ng { background: var(--ng-soft); color: var(--ng); }
 .badge.warn { background: var(--warn-soft); color: var(--warn); }
 .badge.accent { background: var(--accent-soft); color: var(--accent-dark); }
+
+/* ---- シミュレーター対応範囲（要約＋折りたたみ＋カテゴリ分け） ---- */
+.scope-card h3 { margin-top: 0; }
+.scope-summary { font-weight: 700; }
+.scope-details { margin-top: 0.6rem; }
+.scope-details > summary {
+  display: flex; align-items: center; min-height: 44px;
+  padding: 0.4rem 0.8rem; border: 1px solid var(--border); border-radius: 9px;
+  background: var(--surface-muted); font-weight: 700; cursor: pointer;
+  list-style: none;
+}
+.scope-details > summary::-webkit-details-marker { display: none; }
+.scope-details > summary::after { content: "▸"; margin-left: auto; color: var(--muted); }
+.scope-details[open] > summary::after { content: "▾"; }
+.scope-details > summary:hover { background: var(--accent-soft); }
+.scope-grid {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 0.4rem 1.6rem;
+  margin-top: 0.8rem;
+}
+.scope-cat { min-width: 0; }
+.scope-cat h4 {
+  font-size: 0.95rem; margin: 0.7rem 0 0.35rem;
+  padding-bottom: 0.25rem; border-bottom: 1px solid var(--border);
+}
+.scope-list { list-style: none; margin: 0; padding: 0; }
+.scope-item {
+  display: flex; gap: 0.5rem; align-items: flex-start;
+  padding: 0.32rem 0; font-size: 0.93rem; overflow-wrap: anywhere;
+}
+.scope-item.is-unsupported { color: var(--muted); }
+.scope-mark {
+  flex: 0 0 auto; width: 1.35rem; height: 1.35rem; margin-top: 0.08rem;
+  display: inline-flex; align-items: center; justify-content: center;
+  border-radius: 999px; font-size: 0.82rem; font-weight: 800; line-height: 1;
+}
+.scope-item.is-supported .scope-mark { background: var(--ok-soft); color: var(--ok); }
+.scope-item.is-unsupported .scope-mark { background: var(--ng-soft); color: var(--ng); }
+@media (max-width: 820px) {
+  .scope-grid { grid-template-columns: 1fr; }
+}
 .progress-bar { height: 10px; background: var(--surface-muted); border-radius: 999px; overflow: hidden; }
 .progress-bar > div { height: 100%; background: var(--accent); border-radius: 999px; }
 .empty-state {

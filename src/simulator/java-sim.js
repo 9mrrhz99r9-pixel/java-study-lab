@@ -61,39 +61,84 @@ import {
   createGuiRuntime, isGuiType, isGuiSubtype, GuiModelError,
 } from '../gui-simulator/gui-model.js';
 
-export const SUPPORTED_FEATURES = [
-  '複数ファイルの class 定義（static / インスタンスのフィールド・メソッド）',
-  'クラス生成（new）・コンストラクタ（オーバーロード・this(...) 委譲・デフォルトコンストラクタ）',
-  'this / super、カプセル化（private への他クラスからのアクセスはエラー＋修正例を表示）',
-  '継承（extends）・オーバーライド・ポリモーフィズム・instanceof・ダウンキャスト・@Override',
-  'toString / equals のオーバーライド（未定義時は Java 風の既定表示・同一性比較）',
-  'public static void main(String[] args) からの実行',
-  'System.out.println / System.out.print（引数なし println 可）',
-  '変数宣言・代入・複合代入（+= など）・++/--（前置・後置）',
-  '型 int / double / String / boolean / char（long / float / byte / short も簡易対応）',
-  '整数除算・文字列連結 +・比較・&& / || / !・単項マイナス・三項演算子・キャスト',
-  'if / else if / else、for、while、do-while、switch、break、continue、return、ブロックとスコープ',
-  '配列（{1,2,3} 初期化子、new int[n]、オブジェクト配列、要素アクセス・代入、length、拡張 for）',
-  'static メソッド定義・呼び出し・引数・戻り値・再帰、static フィールド',
-  'Scanner（nextInt / nextDouble / nextLine / next）、import 文・package 文の読み飛ばし',
-  '文字列メソッド length() / charAt() / substring() / equals() / toUpperCase() / toLowerCase() / contains() / indexOf() など',
-  'Integer.parseInt / Double.parseDouble / String.valueOf / Math.max・min・abs・sqrt・pow・floor・ceil・random など',
-  'コメント // と /* */、文字列エスケープ \\n \\" \\\\ \\t など',
-  '独自GUI API: Window / Screen / Label / Button / TextField / CheckBox / SelectList / ImageView（実際のJava標準APIとは別仕様、複数画面・画面切り替え・イベント処理に対応）',
+/**
+ * 対応範囲の表示データ（単一の情報源）。
+ * カテゴリごとに「対応」と「未対応」を分けて持ち、画面表示はこれを使う。
+ * SUPPORTED_FEATURES / UNSUPPORTED_FEATURES はここから導出する平坦な一覧。
+ */
+export const FEATURE_CATEGORIES = [
+  {
+    id: 'basic',
+    title: '基本文法',
+    supported: [
+      '変数宣言・代入・複合代入（+= など）・++/--（前置・後置）',
+      '型 int / double / String / boolean / char（long / float / byte / short も簡易対応）',
+      '整数除算・文字列連結 +・比較・&& / || / !・単項マイナス・三項演算子・キャスト',
+      'if / else if / else、for、while、do-while、switch、break、continue、return、ブロックとスコープ',
+      '配列（{1,2,3} 初期化子、new int[n]、オブジェクト配列、要素アクセス・代入、length、拡張 for）',
+      'コメント // と /* */、文字列エスケープ \\n \\" \\\\ \\t など',
+    ],
+    unsupported: [
+      '例外処理（try / catch / finally / throw / throws）',
+      'ラムダ式・メソッド参照',
+      'var による型推論',
+      '@Override 以外のアノテーション',
+      'テキストブロック・ラベル付き文・パターンマッチング instanceof',
+    ],
+  },
+  {
+    id: 'oop',
+    title: 'クラス・オブジェクト指向',
+    supported: [
+      '複数ファイルの class 定義（static / インスタンスのフィールド・メソッド）',
+      'クラス生成（new）・コンストラクタ（オーバーロード・this(...) 委譲・デフォルトコンストラクタ）',
+      'this / super、カプセル化（private への他クラスからのアクセスはエラー＋修正例を表示）',
+      '継承（extends）・オーバーライド・ポリモーフィズム・instanceof・ダウンキャスト・@Override',
+      'toString / equals のオーバーライド（未定義時は Java 風の既定表示・同一性比較）',
+      'static メソッド定義・呼び出し・引数・戻り値・再帰、static フィールド',
+    ],
+    unsupported: [
+      'interface / enum / record、内部クラス・匿名クラス、abstract メソッド',
+    ],
+  },
+  {
+    id: 'io',
+    title: '入出力',
+    supported: [
+      'public static void main(String[] args) からの実行',
+      'System.out.println / System.out.print（引数なし println 可）',
+      'Scanner（nextInt / nextDouble / nextLine / next）、import 文・package 文の読み飛ばし',
+    ],
+    unsupported: [
+      'ファイル操作',
+      'Scanner の hasNext 系メソッド',
+    ],
+  },
+  {
+    id: 'library',
+    title: '文字列・標準ライブラリ',
+    supported: [
+      '文字列メソッド length() / charAt() / substring() / equals() / toUpperCase() / toLowerCase() / contains() / indexOf() など',
+      'Integer.parseInt / Double.parseDouble / String.valueOf / Math.max・min・abs・sqrt・pow・floor・ceil・random など',
+    ],
+    unsupported: [
+      'コレクション（List / ArrayList / Map / Set などのジェネリクス）',
+    ],
+  },
+  {
+    id: 'gui',
+    title: 'GUI',
+    supported: [
+      '独自GUI API: Window / Screen / Label / Button / TextField / CheckBox / SelectList / ImageView（実際のJava標準APIとは別仕様、複数画面・画面切り替え・イベント処理に対応）',
+    ],
+    unsupported: [
+      'Java標準GUI（Swing / JavaFX など。GUIはアプリ独自APIのみ対応）',
+    ],
+  },
 ];
 
-export const UNSUPPORTED_FEATURES = [
-  'interface / enum / record、内部クラス・匿名クラス、abstract メソッド',
-  '例外処理（try / catch / finally / throw / throws）',
-  'コレクション（List / ArrayList / Map / Set などのジェネリクス）',
-  'ファイル操作',
-  'Java標準GUI（Swing / JavaFX など。GUIはアプリ独自APIのみ対応）',
-  'ラムダ式・メソッド参照',
-  'var による型推論',
-  '@Override 以外のアノテーション',
-  'Scanner の hasNext 系メソッド',
-  'テキストブロック・ラベル付き文・パターンマッチング instanceof',
-];
+export const SUPPORTED_FEATURES = FEATURE_CATEGORIES.flatMap((c) => c.supported);
+export const UNSUPPORTED_FEATURES = FEATURE_CATEGORIES.flatMap((c) => c.unsupported);
 
 // ---------------------------------------------------------------------------
 // エラーと制御シグナル
